@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   FileSpreadsheet,
   Printer,
   RotateCcw,
@@ -31,14 +30,14 @@ import {
 
 interface OfficialStudentPlanSheetProps {
   plan: StudentPlanDraft | null;
-  templateTypeOverride?: StudentPlanTemplateType | 'auto';
+  blankTemplateType?: StudentPlanTemplateType;
   schoolTitle: string;
   schoolProfile?: SchoolProfile;
   studentIndex?: number;
   totalStudents?: number;
   onPrevStudent?: () => void;
   onNextStudent?: () => void;
-  onTemplateTypeChange?: (type: StudentPlanTemplateType) => void;
+  onBlankTemplateTypeChange?: (type: StudentPlanTemplateType) => void;
 }
 
 function getGradeInputColor(grade: MoeysGradeLetter): string {
@@ -50,32 +49,26 @@ function getGradeInputColor(grade: MoeysGradeLetter): string {
 
 export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> = ({
   plan,
-  templateTypeOverride = 'auto',
+  blankTemplateType = 'grade8_12',
   schoolTitle,
   schoolProfile,
   studentIndex,
   totalStudents,
   onPrevStudent,
   onNextStudent,
-  onTemplateTypeChange,
+  onBlankTemplateTypeChange,
 }) => {
-  const autoDetectedType: StudentPlanTemplateType = useMemo(
-    () => (plan ? detectStudentPlanTemplateType(plan.gradeClass) : 'grade8_12'),
-    [plan]
-  );
+  const [localBlankType, setLocalBlankType] = useState<StudentPlanTemplateType>(blankTemplateType);
 
-  const [localTemplateType, setLocalTemplateType] = useState<StudentPlanTemplateType>(
-    templateTypeOverride === 'auto' ? autoDetectedType : templateTypeOverride
-  );
-
-  // Sync active template type whenever parent override or selected student changes
   useEffect(() => {
-    if (templateTypeOverride === 'auto') {
-      setLocalTemplateType(autoDetectedType);
-    } else {
-      setLocalTemplateType(templateTypeOverride);
-    }
-  }, [templateTypeOverride, autoDetectedType]);
+    setLocalBlankType(blankTemplateType);
+  }, [blankTemplateType]);
+
+  // Strict rule: Grade 7 students ALWAYS use Grade 7 template; Grades 8–12 ALWAYS use Grades 8–12 template
+  const localTemplateType: StudentPlanTemplateType = useMemo(
+    () => (plan ? detectStudentPlanTemplateType(plan.gradeClass) : localBlankType),
+    [plan, localBlankType]
+  );
 
   const storageKey = useMemo(() => {
     if (!plan) return `blank_sample_${localTemplateType}`;
@@ -86,7 +79,6 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
     plan
       ? buildStudentPlanFormState({
           plan,
-          templateTypeOverride: localTemplateType,
           schoolTitle,
           schoolProfile,
         })
@@ -104,7 +96,6 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
     const nextState = plan
       ? buildStudentPlanFormState({
           plan,
-          templateTypeOverride: localTemplateType,
           schoolTitle,
           schoolProfile,
         })
@@ -242,10 +233,10 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
     }));
   };
 
-  const handleSwitchTemplate = (type: StudentPlanTemplateType) => {
-    setLocalTemplateType(type);
-    if (onTemplateTypeChange) {
-      onTemplateTypeChange(type);
+  const handleSwitchBlankTemplate = (type: StudentPlanTemplateType) => {
+    setLocalBlankType(type);
+    if (onBlankTemplateTypeChange) {
+      onBlankTemplateTypeChange(type);
     }
   };
 
@@ -254,7 +245,6 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
     const fresh = plan
       ? buildStudentPlanFormState({
           plan,
-          templateTypeOverride: localTemplateType,
           schoolTitle,
           schoolProfile,
         })
@@ -272,51 +262,54 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
       {/* Compact Controls Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Segmented Template Switcher: Grade 7 vs Grades 8-12 */}
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl">
-            <button
-              type="button"
-              onClick={() => handleSwitchTemplate('grade7')}
-              className={`px-3 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                localTemplateType === 'grade7'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-slate-600 hover:text-slate-900 font-medium'
-              }`}
-            >
-              ទម្រង់ថ្នាក់ទី ៧
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchTemplate('grade8_12')}
-              className={`px-3 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                localTemplateType === 'grade8_12'
-                  ? 'bg-white text-blue-900 shadow-xs font-bold'
-                  : 'text-slate-600 hover:text-slate-900 font-medium'
-              }`}
-            >
-              ទម្រង់ថ្នាក់ទី ៨ ដល់ ១២
-            </button>
-          </div>
-
           {plan ? (
-            <span className="text-xs text-slate-600 whitespace-nowrap">
-              សម្គាល់តាមថ្នាក់៖{' '}
-              <strong className="text-slate-900">
-                {autoDetectedType === 'grade7' ? 'ថ្នាក់ទី ៧' : 'ថ្នាក់ទី ៨–១២'}
+            <span className="text-xs text-slate-700 whitespace-nowrap">
+              <strong className="text-blue-900">
+                {getTemplateTitleKm(localTemplateType)}
               </strong>
-              {plan.studentId4 && (
+              {plan.gradeClass && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-semibold text-slate-900">ថ្នាក់ {plan.gradeClass}</span>
+                </>
+              )}
+              {(formState.studentId4 || plan.studentId4) && (
                 <>
                   <span aria-hidden="true"> · </span>
                   <span className="font-mono tabular-nums text-blue-800 font-semibold">
-                    អត្តលេខ {plan.studentId4}
+                    អត្តលេខ {formState.studentId4 || plan.studentId4}
                   </span>
                 </>
               )}
             </span>
           ) : (
-            <span className="text-xs text-slate-500">
-              ទម្រង់គំរូទទេ (អាចបំពេញផ្ទាល់ ឬជ្រើសសិស្សពីបញ្ជី)
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchBlankTemplate('grade7')}
+                  className={`px-3 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    localTemplateType === 'grade7'
+                      ? 'bg-white text-blue-900 shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-medium'
+                  }`}
+                >
+                  គំរូទទេ ថ្នាក់ទី ៧
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchBlankTemplate('grade8_12')}
+                  className={`px-3 py-1.5 text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    localTemplateType === 'grade8_12'
+                      ? 'bg-white text-blue-900 shadow-xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-medium'
+                  }`}
+                >
+                  គំរូទទេ ថ្នាក់ទី ៨ ដល់ ១២
+                </button>
+              </div>
+              <span className="text-xs text-slate-500">ទម្រង់គំរូទទេ</span>
+            </div>
           )}
 
           {savedNotice && (
@@ -354,16 +347,6 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                 </button>
               </div>
             )}
-
-          <a
-            href="/assets/aistudio/appendix_25_32_c6f0c98c.html"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>ឯកសារគំរូដើម (២៥–៣២)</span>
-          </a>
 
           <button
             type="button"
@@ -480,7 +463,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-x-4 gap-y-2.5">
-            <label className="lg:col-span-4 flex items-baseline gap-1.5">
+            <label className="lg:col-span-7 flex items-baseline gap-1.5">
               <span className="font-semibold text-slate-700 whitespace-nowrap">សាលារៀន៖</span>
               <input
                 type="text"
@@ -490,7 +473,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
               />
             </label>
 
-            <label className="lg:col-span-2 flex items-baseline gap-1.5">
+            <label className="lg:col-span-5 flex items-baseline gap-1.5">
               <span className="font-semibold text-slate-700 whitespace-nowrap">ខេត្ត/រាជធានី៖</span>
               <input
                 type="text"
@@ -499,8 +482,10 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                 className="flex-1 min-w-0 text-slate-900 border-b border-dotted border-slate-400 focus:border-blue-700 focus:outline-none pb-0.5 bg-transparent"
               />
             </label>
+          </div>
 
-            <label className="lg:col-span-3 flex items-baseline gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-x-4 gap-y-2.5">
+            <label className="lg:col-span-8 flex items-baseline gap-1.5">
               <span className="font-semibold text-slate-700 whitespace-nowrap">ឈ្មោះមាតាបិតា៖</span>
               <input
                 type="text"
@@ -510,7 +495,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
               />
             </label>
 
-            <label className="lg:col-span-3 flex items-baseline gap-1.5">
+            <label className="lg:col-span-4 flex items-baseline gap-1.5">
               <span className="font-semibold text-slate-700 whitespace-nowrap">លេខទូរស័ព្ទ៖</span>
               <input
                 type="text"
@@ -554,17 +539,12 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
           <p>{OFFICIAL_SCALE_50_TEXT}</p>
         </div>
 
-        {/* Official Grade 7 Page 26: Foundational Khmer & Mathematics Diagnostic Tables (ទី៧ – ទី៣) */}
+        {/* Official Grade 7 Page 26: Foundational Khmer & Mathematics Diagnostic Tables */}
         {localTemplateType === 'grade7' && (
           <div className="space-y-4 pt-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h5 className="text-xs font-bold text-blue-950">
-                មុខវិជ្ជាគោល ភាសាខ្មែរ និងគណិតវិទ្យា (កម្រិតលទ្ធផលសិក្សានៅដើមឆ្នាំ · ទំព័រ ២៦)
-              </h5>
-              <span className="text-[11px] text-slate-500">
-                កម្រិតថ្នាក់ ទី៧ ដល់ ទី៣ · តាមដាន ៤ ត្រីមាស និងចុងឆ្នាំ
-              </span>
-            </div>
+            <h5 className="text-xs font-bold text-center text-blue-950">
+              មុខវិជ្ជាគោល ភាសាខ្មែរ និងគណិតវិទ្យា
+            </h5>
 
             {/* Grade 7 Table A: Khmer Foundational Reading & Literacy Competencies */}
             <div className="overflow-x-auto border border-slate-400 rounded-md">
@@ -644,8 +624,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                       </td>
                       {GRADE_7_KHMER_COMPETENCIES.map((col) => {
                         const val = row[col.key];
-                        const grade =
-                          col.key === 'baselineScore' ? inferGradeFromCellText(val, 100) : '';
+                        const grade = inferGradeFromCellText(val, 100);
                         return (
                           <td
                             key={col.key}
@@ -930,16 +909,11 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
           </div>
         )}
 
-        {/* Section Heading for the 10-Subject Monthly Matrix (Page 27 for Grade 7, Page 29 for Grades 8-12) */}
+        {/* 10-Subject Monthly Matrix */}
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h5 className="text-xs font-bold text-slate-900">
-              មុខវិជ្ជាទាំង ១០ ({localTemplateType === 'grade7' ? 'ទំព័រ ២៧' : 'ទំព័រ ២៩'})
-            </h5>
-            <span className="text-[11px] text-slate-500">
-              តាមដានពិន្ទុប្រចាំខែ ខែមករា ដល់ ខែតុលា (ផែន / សម្រេច)
-            </span>
-          </div>
+          <h5 className="text-xs font-bold text-center text-slate-900">
+            មុខវិជ្ជាទាំង ១០
+          </h5>
 
           {/* Official 24-Column Subject × 10-Month Matrix (Exact Pages 27 & 29 Structure) */}
           <div className="overflow-x-auto border border-slate-400 rounded-md">
@@ -1011,10 +985,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                 return (
                   <tr key={row.subjectId} className="hover:bg-blue-50/20">
                     <td className="border border-slate-300 px-2.5 py-1 font-semibold text-slate-900 whitespace-nowrap sticky left-0 z-10 bg-white">
-                      <span>{row.labelKm}</span>
-                      <span className="ml-1 text-[10px] font-mono font-normal text-slate-400">
-                        /{row.maxScore}
-                      </span>
+                      {row.labelKm}
                     </td>
                     <td className="border border-slate-300 p-0 bg-slate-50/40">
                       <input
@@ -1108,58 +1079,57 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
           </div>
         </div>
 
-        {/* Official Page 27 & 29 Signature Footer (4 Roles + Class Management Committee Chair) */}
-        <div className="pt-4 space-y-5 text-xs">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-center">
-            <div className="space-y-8">
-              <div>
-                <p className="font-semibold text-slate-800">បានឃើញ និងឯកភាព</p>
-                <p className="text-slate-600">គ្រូទទួលបន្ទុកថ្នាក់</p>
-              </div>
-              <p className="text-slate-400 border-t border-dotted border-slate-300 pt-1 mx-4">
-                {formState.homeroomTeacherName || 'ហត្ថលេខា និងឈ្មោះ'}
-              </p>
-            </div>
-
-            <div className="space-y-8">
-              <div>
-                <p className="font-semibold text-slate-800">ហត្ថលេខាមាតាបិតា</p>
-                <p className="text-slate-600">(នៅដើមឆ្នាំសិក្សា)</p>
-              </div>
-              <p className="text-slate-400 border-t border-dotted border-slate-300 pt-1 mx-4">
-                {formState.parentName || 'ហត្ថលេខា / ស្នាមមេដៃ'}
-              </p>
-            </div>
-
-            <div className="space-y-8">
-              <div>
-                <p className="font-semibold text-slate-800">ហត្ថលេខាមាតាបិតា</p>
-                <p className="text-slate-600">(នៅចុងឆ្នាំសិក្សា)</p>
-              </div>
-              <p className="text-slate-400 border-t border-dotted border-slate-300 pt-1 mx-4">
-                {formState.parentName || 'ហត្ថលេខា / ស្នាមមេដៃ'}
-              </p>
-            </div>
-
-            <div className="space-y-8">
-              <div>
-                <p className="font-semibold text-slate-800">ហត្ថលេខា និងឈ្មោះសិស្ស</p>
-                <p className="text-slate-600">(សិស្សសាមីខ្លួន)</p>
-              </div>
-              <p className="text-slate-400 border-t border-dotted border-slate-300 pt-1 mx-4">
-                {formState.studentName || 'ហត្ថលេខា និងឈ្មោះ'}
-              </p>
+        {/* Official Cambodian Administrative Signature Footer (ទីតាំងរដ្ឋបាល) */}
+        <div className="pt-3 text-[13px] leading-relaxed text-slate-900 select-none">
+          {/* Top-Right Buddhist Date Line (aligned above Column 4) */}
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_1fr_1.35fr] gap-x-4 text-center">
+            <div className="hidden md:block" />
+            <div className="hidden md:block" />
+            <div className="hidden md:block" />
+            <div className="whitespace-nowrap">
+              ថ្ងៃ<span className="inline-block w-14" />ខែ<span className="inline-block w-10" />ឆ្នាំ
+              <span className="inline-block w-12" />ព.ស ២៥...
             </div>
           </div>
 
-          <div className="text-center max-w-xs mx-auto pt-2 space-y-8">
+          {/* 4-Column Main Administrative Signature Row */}
+          <div className="grid grid-cols-2 md:grid-cols-[1fr_1fr_1fr_1.35fr] gap-x-4 gap-y-6 text-center mt-0.5">
             <div>
-              <p className="font-semibold text-slate-800">បានឃើញ និងឯកភាព</p>
-              <p className="text-slate-600">ប្រធាន គ.គ.ថ. (គណៈកម្មការគ្រប់គ្រងថ្នាក់រៀន)</p>
+              <p>បានឃើញ និងឯកភាព</p>
+              <p>គ្រូទទួលបន្ទុកថ្នាក់</p>
+              <div className="h-14" />
             </div>
-            <p className="text-slate-400 border-t border-dotted border-slate-300 pt-1">
-              ហត្ថលេខា និងឈ្មោះ
-            </p>
+
+            <div>
+              <p>ហត្ថលេខាឬ</p>
+              <p>ស្នាមមេដៃមាតាបិតា</p>
+              <p>ឬអ្នកអាណាព្យាបាលសិស្ស</p>
+              <p>ដើមឆ្នាំ</p>
+              <div className="h-10" />
+            </div>
+
+            <div>
+              <p>ហត្ថលេខាឬ</p>
+              <p>ស្នាមមេដៃមាតាបិតា</p>
+              <p>ឬអ្នកអាណាព្យាបាលសិស្ស</p>
+              <p>ចុងឆ្នាំ</p>
+              <div className="h-10" />
+            </div>
+
+            <div>
+              <p className="whitespace-nowrap">
+                ................... ថ្ងៃទី<span className="inline-block w-7" />ខែ
+                <span className="inline-block w-7" />ឆ្នាំ២០...
+              </p>
+              <p>ហត្ថលេខា / ឈ្មោះសិស្ស</p>
+              <div className="h-14" />
+            </div>
+          </div>
+
+          {/* Bottom-Center Class Management Committee Chair (ប្រធានគគថ) */}
+          <div className="text-center mt-2 pb-10">
+            <p>បានឃើញ និងឯកភាព</p>
+            <p>ប្រធានគគថ</p>
           </div>
         </div>
       </div>

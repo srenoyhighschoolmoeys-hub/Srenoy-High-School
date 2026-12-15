@@ -119,26 +119,28 @@ import {
 const NAV_ITEMS: Array<{
   id: ActiveView;
   label: string;
-  group: 'operations' | 'governance' | 'system';
+  group: 'principal' | 'teacher';
   icon: React.ComponentType<{ className?: string }>;
   managerOnly?: boolean;
 }> = [
-  { id: 'dashboard', label: 'ផ្ទាំងវិភាគប្រចាំថ្ងៃ', group: 'operations', icon: LayoutDashboard },
-  { id: 'students', label: 'ទិន្នន័យសិស្ស', group: 'operations', icon: Users },
-  { id: 'student-plans', label: 'ផែនការសិស្ស (១.១)', group: 'operations', icon: Target },
-  { id: 'attendance', label: 'វត្តមានប្រចាំថ្ងៃ', group: 'operations', icon: CheckSquare },
-  { id: 'principal-books', label: 'សៀវភៅនាយក (៦ ក្បាល)', group: 'governance', icon: Briefcase, managerOnly: true },
-  { id: 'teacher-books', label: 'សៀវភៅគ្រូបង្រៀន (៦ ក្បាល)', group: 'governance', icon: BookOpen },
-  { id: 'appendices', label: 'មុខងារឧបសម្ព័ន្ធ (១២ សៀវភៅ)', group: 'governance', icon: Layers },
-  { id: 'sheet-import', label: 'ទាញសិស្ស & ពិន្ទុពី Sheet', group: 'system', icon: FileDown },
-  { id: 'reports', label: 'របាយការណ៍ប្រចាំថ្ងៃ', group: 'system', icon: FileBarChart2 },
-  { id: 'users', label: 'គ្រប់គ្រងគណនី និងសិទ្ធិ', group: 'system', icon: Shield, managerOnly: true },
+  // ១. មុខងារធំទី១៖ គណៈគ្រប់គ្រង
+  { id: 'principal-tables', label: 'តារាងឧបសម្ព័ន្ធ គណៈគ្រប់គ្រង', group: 'principal', icon: Layers, managerOnly: true },
+  { id: 'principal-books', label: 'សៀវភៅនាយក (៦ ក្បាល)', group: 'principal', icon: Briefcase, managerOnly: true },
+  { id: 'dashboard', label: 'ផ្ទាំងវិភាគប្រចាំថ្ងៃ', group: 'principal', icon: LayoutDashboard },
+  { id: 'sheet-import', label: 'ទាញសិស្ស & ពិន្ទុពី Sheet', group: 'principal', icon: FileDown },
+  { id: 'reports', label: 'របាយការណ៍ប្រចាំថ្ងៃ', group: 'principal', icon: FileBarChart2 },
+  { id: 'users', label: 'គ្រប់គ្រងគណនី និងសិទ្ធិ', group: 'principal', icon: Shield, managerOnly: true },
+
+  // ២. មុខងារធំទី២៖ គ្រូបង្រៀន និងសៀវភៅសិស្ស
+  { id: 'teacher-tables', label: 'តារាងឧបសម្ព័ន្ធ គ្រូ & សៀវភៅសិស្ស', group: 'teacher', icon: Target },
+  { id: 'teacher-books', label: 'សៀវភៅគ្រូបង្រៀន (៦ ក្បាល)', group: 'teacher', icon: BookOpen },
+  { id: 'students', label: 'ទិន្នន័យសិស្ស', group: 'teacher', icon: Users },
+  { id: 'attendance', label: 'វត្តមានប្រចាំថ្ងៃ', group: 'teacher', icon: CheckSquare },
 ];
 
-const NAV_GROUP_LABELS: Record<'operations' | 'governance' | 'system', string> = {
-  operations: 'ប្រតិបត្តិការប្រចាំថ្ងៃ',
-  governance: 'អភិបាលកិច្ច ១២ សៀវភៅ',
-  system: 'ទិន្នន័យ និងរបាយការណ៍',
+const NAV_GROUP_LABELS: Record<'principal' | 'teacher', string> = {
+  principal: '១. គណៈគ្រប់គ្រង',
+  teacher: '២. គ្រូបង្រៀន & សៀវភៅសិស្ស',
 };
 
 export default function App() {
@@ -414,7 +416,11 @@ export default function App() {
     async (accessToken: string, account: SchoolUserAccount) => {
       if (account.role === 'teacher') {
         setRoleFilter('teacher');
-        setActiveView((prev) => (prev === 'principal-books' || prev === 'users' ? 'dashboard' : prev));
+        setActiveView((prev) =>
+          prev === 'principal-books' || prev === 'principal-tables' || prev === 'users'
+            ? 'teacher-tables'
+            : prev
+        );
       }
 
       let cloudSpreadsheetId = '';
@@ -508,9 +514,11 @@ export default function App() {
           await hydrateActiveSession(result.accessToken, account);
         }
       }
-    } catch {
+    } catch (err) {
       setAuthNotice(
-        'ការចូលគណនីត្រូវបានបោះបង់ ឬរារាំងដោយកម្មវិធីរុករក។ សូមអនុញ្ញាតផ្ទាំង Pop-up រួចព្យាយាមម្តងទៀត។'
+        err instanceof Error && err.message
+          ? err.message
+          : 'ការចូលគណនីត្រូវបានបោះបង់ ឬរារាំងដោយកម្មវិធីរុករក។ សូមអនុញ្ញាតផ្ទាំង Pop-up រួចព្យាយាមម្តងទៀត។'
       );
     } finally {
       setIsLoggingIn(false);
@@ -1339,9 +1347,9 @@ export default function App() {
             </button>
           </div>
 
-          {/* Grouped Role-Based Navigation */}
-          <nav className="p-3 space-y-4 overflow-y-auto flex-1">
-            {(['operations', 'governance', 'system'] as const).map((groupKey) => {
+          {/* Grouped 2-Pillar Navigation (គណៈគ្រប់គ្រង & គ្រូបង្រៀន) */}
+          <nav className="p-3 space-y-5 overflow-y-auto flex-1">
+            {(['principal', 'teacher'] as const).map((groupKey) => {
               const groupItems = visibleNavItems.filter((item) => item.group === groupKey);
               if (groupItems.length === 0) return null;
               return (
@@ -1585,8 +1593,10 @@ export default function App() {
               onNavigateToStudents={() => setActiveView('students')}
               onNavigateToAttendance={() => setActiveView('attendance')}
               onNavigateToReports={() => setActiveView('reports')}
-              onNavigateToAppendices={() => setActiveView('appendices')}
-              onNavigateToStudentPlans={() => setActiveView('student-plans')}
+              onNavigateToAppendices={() =>
+                setActiveView(isManager ? 'principal-tables' : 'teacher-tables')
+              }
+              onNavigateToStudentPlans={() => setActiveView('teacher-tables')}
             />
           )}
 
@@ -1649,6 +1659,36 @@ export default function App() {
               onInitializeMissingTabs={requestInitializeMissingTabs}
               requestedSection={requestedBookSection}
               requestedSectionNonce={requestedSectionNonce}
+              renderStudentPlanSheet={
+                token
+                  ? () => (
+                      <SheetDataImporterView
+                        accessToken={token}
+                        userEmail={user?.email || userAccount.email}
+                        currentSpreadsheet={spreadsheet}
+                        schoolProfile={schoolProfile}
+                        books={books}
+                        isManager={isManager}
+                        existingStudents={students}
+                        existingP2Rows={bookEntriesMap['principal-2'] || []}
+                        initialTab="student-plans"
+                        hideSourceOverview
+                        onNavigateToSheetImport={() => setActiveView('sheet-import')}
+                        hasStudentsTab={tabSet.has(CORE_SHEET_NAMES.STUDENTS)}
+                        availableTabs={spreadsheet.tabs}
+                        onSource1MasterSynced={handleApplySource1Master}
+                        onMirrorColumnsToSystemSheet={(cols, rows) =>
+                          requestSyncSource1ColumnsToSystem(cols, rows)
+                        }
+                        onImportStudents={requestImportStudentsBatch}
+                        onImportBookEntries={requestImportBookEntriesBatch}
+                        onInitializeMissingTabs={requestInitializeMissingTabs}
+                        onReauthorizeSheets={handleReauthorizeSheets}
+                        onApiError={handleApiError}
+                      />
+                    )
+                  : undefined
+              }
             />
           )}
 
@@ -1677,7 +1717,9 @@ export default function App() {
             />
           )}
 
-          {activeView === 'appendices' && (
+          {(activeView === 'principal-tables' ||
+            activeView === 'teacher-tables' ||
+            activeView === 'appendices') && (
             <AppendicesHubView
               books={books}
               isManager={isManager}
@@ -1686,6 +1728,14 @@ export default function App() {
               students={students}
               schoolTitle={spreadsheet.title}
               schoolProfile={schoolProfile}
+              initialPillar={
+                activeView === 'principal-tables'
+                  ? 'principal'
+                  : activeView === 'teacher-tables'
+                  ? 'teacher'
+                  : undefined
+              }
+              initialPillarNonce={activeView === 'principal-tables' ? 1 : activeView === 'teacher-tables' ? 2 : 0}
               onAddEntry={requestAddBookEntry}
               onOpenBookSection={(role, bookId, section) => {
                 setRequestedBookSection(section);
@@ -1699,6 +1749,36 @@ export default function App() {
                   setActiveView('teacher-books');
                 }
               }}
+              renderStudentPlanSheet={
+                token
+                  ? () => (
+                      <SheetDataImporterView
+                        accessToken={token}
+                        userEmail={user?.email || userAccount.email}
+                        currentSpreadsheet={spreadsheet}
+                        schoolProfile={schoolProfile}
+                        books={books}
+                        isManager={isManager}
+                        existingStudents={students}
+                        existingP2Rows={bookEntriesMap['principal-2'] || []}
+                        initialTab="student-plans"
+                        hideSourceOverview
+                        onNavigateToSheetImport={() => setActiveView('sheet-import')}
+                        hasStudentsTab={tabSet.has(CORE_SHEET_NAMES.STUDENTS)}
+                        availableTabs={spreadsheet.tabs}
+                        onSource1MasterSynced={handleApplySource1Master}
+                        onMirrorColumnsToSystemSheet={(cols, rows) =>
+                          requestSyncSource1ColumnsToSystem(cols, rows)
+                        }
+                        onImportStudents={requestImportStudentsBatch}
+                        onImportBookEntries={requestImportBookEntriesBatch}
+                        onInitializeMissingTabs={requestInitializeMissingTabs}
+                        onReauthorizeSheets={handleReauthorizeSheets}
+                        onApiError={handleApiError}
+                      />
+                    )
+                  : undefined
+              }
             />
           )}
 
@@ -1713,6 +1793,8 @@ export default function App() {
               existingStudents={students}
               existingP2Rows={bookEntriesMap['principal-2'] || []}
               initialTab={activeView === 'student-plans' ? 'student-plans' : 'students-source'}
+              hideSourceOverview={activeView === 'student-plans'}
+              onNavigateToSheetImport={() => setActiveView('sheet-import')}
               hasStudentsTab={tabSet.has(CORE_SHEET_NAMES.STUDENTS)}
               availableTabs={spreadsheet.tabs}
               onSource1MasterSynced={handleApplySource1Master}

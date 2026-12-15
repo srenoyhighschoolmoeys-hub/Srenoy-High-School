@@ -34,6 +34,8 @@ import {
   readExcelFileRows,
 } from '../services/appendixExportImport';
 import { ExcelPdfToolbar } from './ExcelPdfToolbar';
+import { TeacherBook1ScheduleSheet } from './TeacherBook1ScheduleSheet';
+import { OfficialAppendixTableSheet } from './OfficialAppendixTableSheet';
 
 interface AppendixWorkspaceProps {
   book: GovernanceBookConfig;
@@ -46,6 +48,7 @@ interface AppendixWorkspaceProps {
   onSelectAppendix: (id: string) => void;
   onAddEntry: (book: GovernanceBookConfig, values: Record<string, string>) => void;
   onOpenPart3: () => void;
+  renderStudentPlanSheet?: () => React.ReactNode;
 }
 
 const WEEK_DAYS = ['ចន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍', 'អាទិត្យ'];
@@ -140,6 +143,7 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
   onSelectAppendix,
   onAddEntry,
   onOpenPart3,
+  renderStudentPlanSheet,
 }) => {
   const tools = useMemo(() => getAppendixToolsForBook(book.id), [book.id]);
 
@@ -1177,14 +1181,37 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Active Appendix Functional Card */}
-      <div className="print-container bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-        {/* Official Khmer Printable Header */}
+      {/* Active Appendix Functional Sheet */}
+      {activeTool.id === 'p2-app-1-1' && renderStudentPlanSheet ? (
+        <div>{renderStudentPlanSheet()}</div>
+      ) : activeTool.kind === 'schedule-matrix' ? (
+        <TeacherBook1ScheduleSheet
+          book={book}
+          students={students}
+          schoolTitle={displaySchoolName}
+          schoolProfile={schoolProfile}
+          tabExists={tabExists}
+          onSaveToSheet={onAddEntry}
+        />
+      ) : activeTool.kind === 'form-builder' || activeTool.kind === 'roster-checklist' ? (
+        <OfficialAppendixTableSheet
+          book={book}
+          tool={activeTool}
+          students={students}
+          schoolTitle={displaySchoolName}
+          schoolProfile={schoolProfile}
+          tabExists={tabExists}
+          onAddEntry={onAddEntry}
+        />
+      ) : (
+      <div className="print-container bg-white border border-slate-300 rounded-xl shadow-xs p-6 space-y-6">
+        {/* Official Khmer Printable Header (Visible on Screen & Print) */}
         {activeTool.kind !== 'part3-redirect' && (
           <div className="border-b border-slate-200 pb-5">
-            <div className="hidden print:block text-center mb-4">
+            <div className="text-center mb-4">
               <p className="text-sm font-bold text-slate-900">ព្រះរាជាណាចក្រកម្ពុជា</p>
               <p className="text-xs font-semibold text-slate-800">ជាតិ សាសនា ព្រះមហាក្សត្រ</p>
+              <div className="w-24 h-px bg-slate-300 mx-auto my-2" />
               <div className="mt-2 flex items-center justify-between text-xs text-slate-700 text-left">
                 <div>
                   <p>
@@ -1362,188 +1389,6 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
                 </table>
               </div>
             )}
-          </div>
-        )}
-
-        {/* ==================== MODE 3: TEACHER BOOK 1 SCHEDULE MATRIX ==================== */}
-        {activeTool.kind === 'schedule-matrix' && (
-          <div className="space-y-5">
-            {activeStudents.length > 0 && (
-              <div className="no-print">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  ជ្រើសរើសសិស្សពីបញ្ជីទិន្នន័យសិស្ស (Students Google Sheet)
-                </label>
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => handlePickStudentForForm(e.target.value)}
-                  className="w-full max-w-md px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="">-- ជ្រើសរើសសិស្ស ឬវាយបញ្ចូលខាងក្រោម --</option>
-                  {activeStudents.map((s) => (
-                    <option key={s.studentId} value={s.studentId}>
-                      {s.studentId} · {s.fullName} ({s.gender} · ថ្នាក់ {s.gradeClass})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">ឈ្មោះសិស្ស *</label>
-                <input
-                  type="text"
-                  value={schedStudentName}
-                  onChange={(e) => setSchedStudentName(e.target.value)}
-                  placeholder="គោត្តនាម-នាមសិស្ស"
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">ភេទ</label>
-                <select
-                  value={schedGender}
-                  onChange={(e) => setSchedGender(e.target.value as 'ប្រុស' | 'ស្រី')}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="ប្រុស">ប្រុស</option>
-                  <option value="ស្រី">ស្រី</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">ថ្នាក់រៀន *</label>
-                <input
-                  type="text"
-                  value={schedGradeClass}
-                  onChange={(e) => setSchedGradeClass(e.target.value)}
-                  placeholder="ឧ. ៩A ឬ ១០B"
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">គ្រូបន្ទុកថ្នាក់</label>
-                <input
-                  type="text"
-                  value={schedHomeroomTeacher}
-                  onChange={(e) => setSchedHomeroomTeacher(e.target.value)}
-                  placeholder="ឈ្មោះគ្រូបន្ទុកថ្នាក់"
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  គន្លងអប់រំដែលសិស្សជ្រើសរើស
-                </label>
-                <select
-                  value={schedPathway}
-                  onChange={(e) => setSchedPathway(e.target.value)}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="គន្លងវិទ្យាសាស្ត្រ">គន្លងវិទ្យាសាស្ត្រ</option>
-                  <option value="គន្លងវិទ្យាសាស្ត្រសង្គម">គន្លងវិទ្យាសាស្ត្រសង្គម</option>
-                  <option value="គន្លងវិជ្ជាជីវៈ">គន្លងវិជ្ជាជីវៈ</option>
-                  <option value="មិនទាន់កំណត់ (ថ្នាក់ទី៧-៩)">មិនទាន់កំណត់ (ថ្នាក់ទី៧-៩)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  ហត្ថលេខាអាណាព្យាបាល
-                </label>
-                <select
-                  value={schedParentSigned}
-                  onChange={(e) => setSchedParentSigned(e.target.value)}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="មាន (✓)">មាន (✓)</option>
-                  <option value="មិនទាន់មាន">មិនទាន់មាន</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  ហត្ថលេខា គគថ
-                </label>
-                <select
-                  value={schedCctSigned}
-                  onChange={(e) => setSchedCctSigned(e.target.value)}
-                  className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="មាន (✓)">មាន (✓)</option>
-                  <option value="មិនទាន់មាន">មិនទាន់មាន</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-xs text-center border-collapse">
-                <thead className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="px-2.5 py-2.5 text-left border-r border-slate-200 w-16">ពេល</th>
-                    <th className="px-2.5 py-2.5 text-left border-r border-slate-200 min-w-[115px]">
-                      ម៉ោងសិក្សា
-                    </th>
-                    {WEEK_DAYS.map((day) => (
-                      <th
-                        key={day}
-                        className="px-2 py-2.5 border-r last:border-r-0 border-slate-200 min-w-[92px]"
-                      >
-                        {day}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {TIME_SLOTS.map((slot) => (
-                    <tr key={slot.id}>
-                      <td className="px-2.5 py-2 text-left font-semibold text-slate-700 bg-slate-50/70 border-r border-slate-200">
-                        {slot.period}
-                      </td>
-                      <td className="px-2.5 py-2 text-left font-mono text-slate-700 border-r border-slate-200 whitespace-nowrap">
-                        {slot.label}
-                      </td>
-                      {WEEK_DAYS.map((day, dIdx) => {
-                        const cellKey = `${slot.id}_${dIdx}`;
-                        const val = scheduleGrid[cellKey] || '';
-                        return (
-                          <td
-                            key={day}
-                            className="p-1.5 border-r last:border-r-0 border-slate-200"
-                          >
-                            <select
-                              aria-label={`${slot.period} ${slot.label} ថ្ងៃ${day}`}
-                              value={val}
-                              onChange={(e) =>
-                                setScheduleGrid((prev) => ({
-                                  ...prev,
-                                  [cellKey]: e.target.value,
-                                }))
-                              }
-                              className="w-full px-1.5 py-1 text-xs font-medium text-center border border-slate-200 rounded bg-white text-slate-900"
-                            >
-                              {ACTIVITY_CODE_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.value ? `កូដ ${opt.value}` : '—'}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5">
-              <p className="text-xs font-bold text-slate-800 mb-2">
-                សម្គាល់កូដសកម្មភាពទាំង ១២ (ក្រសួងអប់រំ ២០២៦)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1 text-xs text-slate-600">
-                {ACTIVITY_CODE_OPTIONS.filter((o) => o.value).map((opt) => (
-                  <p key={opt.value}>{opt.label}</p>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
@@ -1840,195 +1685,9 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
           </div>
         )}
 
-        {/* ==================== MODE 6 & 7: FORM BUILDER & ROSTER CHECKLIST ==================== */}
-        {(activeTool.kind === 'form-builder' || activeTool.kind === 'roster-checklist') && (
-          <div className="space-y-5">
-            {/* Optional Student Picker */}
-            {activeTool.supportsStudentPicker && activeStudents.length > 0 && (
-              <div className="no-print">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  ជ្រើសរើសសិស្សពីបញ្ជីទិន្នន័យសិស្ស (បំពេញឈ្មោះ ភេទ ថ្នាក់ ដោយស្វ័យប្រវត្តិ)
-                </label>
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => handlePickStudentForForm(e.target.value)}
-                  className="w-full max-w-md px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="">-- ជ្រើសរើសសិស្ស ឬវាយបញ្ចូលខាងក្រោម --</option>
-                  {activeStudents.map((s) => (
-                    <option key={s.studentId} value={s.studentId}>
-                      {s.studentId} · {s.fullName} ({s.gender} · ថ្នាក់ {s.gradeClass})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Dynamic Structured Form Fields */}
-            {activeTool.fields && activeTool.fields.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {activeTool.fields.map((field) => (
-                  <div
-                    key={field.key}
-                    className={field.fullWidth ? 'md:col-span-2' : undefined}
-                  >
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {field.labelKm}
-                      {field.required && <span className="text-rose-600 ml-1">*</span>}
-                    </label>
-                    {field.type === 'textarea' ? (
-                      <textarea
-                        rows={3}
-                        value={formValues[field.key] || ''}
-                        onChange={(e) =>
-                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        placeholder={field.placeholder}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                      />
-                    ) : field.type === 'select' ? (
-                      <select
-                        value={formValues[field.key] || ''}
-                        onChange={(e) =>
-                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                      >
-                        {(field.options || []).map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type={field.type}
-                        value={formValues[field.key] || ''}
-                        onChange={(e) =>
-                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        placeholder={field.placeholder}
-                        className={`w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ${
-                          field.type === 'number' ? 'font-mono tabular-nums' : ''
-                        }`}
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Interactive Roster / Checklist Table */}
-            {activeTool.kind === 'roster-checklist' && rosterItems.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h5 className="text-sm font-bold text-slate-900">
-                      {activeTool.rosterTitle || 'តារាងផ្ទៀងផ្ទាត់ និងកត់ត្រា'}
-                    </h5>
-                    <p className="text-xs text-slate-600 font-mono tabular-nums mt-0.5">
-                      បានធីកបញ្ជាក់៖ {checkedCount} / {rosterItems.length} ចំណុច
-                    </p>
-                  </div>
-                  <div className="no-print flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const all: Record<string, boolean> = {};
-                        rosterItems.forEach((item) => {
-                          all[item.code] = true;
-                        });
-                        setRosterChecked(all);
-                      }}
-                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-                    >
-                      ជ្រើសទាំងអស់
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRosterChecked({})}
-                      className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-                    >
-                      ដកចេញទាំងអស់
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                  <table className="w-full text-sm text-left border-collapse">
-                    <thead className="bg-slate-50 text-xs font-semibold text-slate-700 border-b border-slate-200">
-                      <tr>
-                        <th className="px-3 py-2.5 w-14 text-center">✓</th>
-                        <th className="px-3 py-2.5 w-20">កូដ</th>
-                        <th className="px-3 py-2.5 min-w-[220px]">
-                          {activeTool.rosterColumn1Label || 'បរិយាយ / តួនាទី'}
-                        </th>
-                        <th className="px-3 py-2.5 min-w-[240px]">
-                          {activeTool.rosterColumn2Label || 'ឈ្មោះ / កំណត់សម្គាល់ជាក់ស្តែង'}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {rosterItems.map((item) => {
-                        const isChecked = Boolean(rosterChecked[item.code]);
-                        return (
-                          <tr
-                            key={item.code}
-                            className={isChecked ? 'bg-blue-50/40' : 'hover:bg-slate-50/60'}
-                          >
-                            <td className="px-3 py-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRosterChecked((prev) => ({
-                                    ...prev,
-                                    [item.code]: !prev[item.code],
-                                  }))
-                                }
-                                aria-label={`ធីក ${item.labelKm}`}
-                                className="inline-flex items-center justify-center text-blue-900 cursor-pointer"
-                              >
-                                {isChecked ? (
-                                  <CheckSquare className="w-4 h-4 text-blue-900" />
-                                ) : (
-                                  <Square className="w-4 h-4 text-slate-400" />
-                                )}
-                              </button>
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs font-semibold text-blue-900 whitespace-nowrap">
-                              {item.code}
-                            </td>
-                            <td className="px-3 py-2 text-xs sm:text-sm font-medium text-slate-900">
-                              {item.labelKm}
-                            </td>
-                            <td className="px-3 py-1.5">
-                              <input
-                                type="text"
-                                value={rosterNotes[item.code] ?? ''}
-                                onChange={(e) =>
-                                  setRosterNotes((prev) => ({
-                                    ...prev,
-                                    [item.code]: e.target.value,
-                                  }))
-                                }
-                                placeholder="វាយបញ្ចូលឈ្មោះ លេខទូរស័ព្ទ ឬព័ត៌មានលម្អិត..."
-                                className="w-full px-2.5 py-1 text-xs sm:text-sm border border-slate-200 rounded bg-white"
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Official Signatory Strip (for printable forms & summaries) */}
         {activeTool.kind !== 'part3-redirect' &&
-          (activeTool.signatories?.length || activeTool.kind === 'schedule-matrix' || activeTool.kind === 'model-school-calc' || activeTool.kind === 'abc-analyzer') && (
+          (activeTool.signatories?.length || activeTool.kind === 'model-school-calc' || activeTool.kind === 'abc-analyzer') && (
             <div className="pt-5 border-t border-slate-200">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center text-xs text-slate-700">
                 {(
@@ -2055,6 +1714,7 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
           </p>
         )}
       </div>
+      )}
     </div>
   );
 };

@@ -6,8 +6,13 @@ import {
   SubjectScoreItem,
   normalizeKhmerDigitsStr,
   pctToMoeysGrade,
-  suggestSubjectTargetLetter,
 } from './studentPlanGenerator';
+import {
+  extractFullNameFromCells,
+  extractGradeClassFromCells,
+  extractParentsWithOccupationFromCells,
+  formatGradeRoomClass,
+} from './source1MasterStudents';
 
 export type StudentPlanTemplateType = 'grade7' | 'grade8_12';
 
@@ -144,21 +149,21 @@ export const OFFICIAL_10_SUBJECTS: OfficialSubjectDef[] = [
     orderKm: '១',
     labelKm: '១. ខ្មែរ',
     defaultMaxScore: 100,
-    matchHints: ['ខ្មែរ', 'ភាសាខ្មែរ', 'អក្សរសាស្ត្រ', 'khmer', 'khm', 'km'],
+    matchHints: ['ភាសាខ្មែរ', 'ខ្មែរ', 'អក្សរសាស្ត្រ', 'khmer', 'khm', 'km'],
   },
   {
     id: 'math',
     orderKm: '២',
     labelKm: '២. គណិត',
     defaultMaxScore: 100,
-    matchHints: ['គណិត', 'គណិតវិទ្យា', 'math', 'mat'],
+    matchHints: ['គណិតវិទ្យា', 'គណិត', 'math', 'mat'],
   },
   {
     id: 'english',
     orderKm: '៣',
     labelKm: '៣. អង់គ្លេស',
     defaultMaxScore: 50,
-    matchHints: ['អង់គ្លេស', 'ភាសាបរទេស', 'english', 'eng'],
+    matchHints: ['អង់គ្លេស', 'ភាសាបរទេស', 'english', 'eng', 'foreign'],
   },
   {
     id: 'physics',
@@ -186,28 +191,28 @@ export const OFFICIAL_10_SUBJECTS: OfficialSubjectDef[] = [
     orderKm: '៧',
     labelKm: '៧. ផែនដីវិទ្យា',
     defaultMaxScore: 50,
-    matchHints: ['ផែនដី', 'ផែនដីវិទ្យា', 'ផែនដី-បរិស្ថាន', 'earth', 'geology'],
+    matchHints: ['ផែនដីវិទ្យា', 'ផែនដី', 'ផែនដី-បរិស្ថាន', 'earth', 'geology'],
   },
   {
     id: 'civics',
     orderKm: '៨',
     labelKm: '៨. ពលរដ្ឋវិជ្ជា',
     defaultMaxScore: 50,
-    matchHints: ['ពលរដ្ឋ', 'សីលធម៌', 'ពលរដ្ឋវិជ្ជា', 'civic', 'moral'],
+    matchHints: ['សីល-ពលរដ្ឋ', 'ពលរដ្ឋវិជ្ជា', 'ពលរដ្ឋ', 'សីលធម៌', 'សីល', 'civic', 'moral'],
   },
   {
     id: 'history',
     orderKm: '៩',
     labelKm: '៩. ប្រវត្តិវិទ្យា',
     defaultMaxScore: 50,
-    matchHints: ['ប្រវត្តិ', 'ប្រវត្តិវិទ្យា', 'history', 'hist'],
+    matchHints: ['ប្រវត្តិវិទ្យា', 'ប្រវត្តិ', 'history', 'hist'],
   },
   {
     id: 'geography',
     orderKm: '១០',
     labelKm: '១០. ភូមិវិទ្យា',
     defaultMaxScore: 50,
-    matchHints: ['ភូមិ', 'ភូមិវិទ្យា', 'geo', 'geography'],
+    matchHints: ['ភូមិវិទ្យា', 'ភូមិ', 'geography', 'geo'],
   },
 ];
 
@@ -232,12 +237,16 @@ export function getTemplateTitleKm(templateType: StudentPlanTemplateType): strin
  * from their gradeClass string (handles Khmer & Latin digits: "7A", "៧ក", "ថ្នាក់ទី ៧", "10B", "១២គ").
  */
 export function detectStudentPlanTemplateType(gradeClass: string): StudentPlanTemplateType {
-  const normalized = normalizeKhmerDigitsStr(gradeClass || '').trim();
+  const normalized = normalizeKhmerDigitsStr(gradeClass || '')
+    .replace(/\b20\d{2}\b/g, ' ')
+    .trim();
   const match = normalized.match(/\d+/);
   if (match) {
     const gradeNum = Number(match[0]);
     if (gradeNum === 7) return 'grade7';
+    if (gradeNum >= 8 && gradeNum <= 12) return 'grade8_12';
   }
+  if (normalized.includes('ប្រាំពីរ')) return 'grade7';
   return 'grade8_12';
 }
 
@@ -269,25 +278,67 @@ function pickFieldFromCells(
   return '';
 }
 
-function buildProgressiveMonthlyPlan(
-  baselineGrade: MoeysGradeLetter,
-  targetGrade: MoeysGradeLetter,
-  monthIndex: number,
-  totalMonths: number
-): string {
-  if (!baselineGrade) return '';
-  const ladder: MoeysGradeLetter[] = ['F', 'E', 'D', 'C', 'B', 'A'];
-  const startIdx = ladder.indexOf(baselineGrade);
-  const endIdx = ladder.indexOf(targetGrade || suggestSubjectTargetLetter(baselineGrade));
-  if (startIdx < 0 || endIdx < 0) return '';
-  if (endIdx <= startIdx) return ladder[startIdx];
+const PLAN_STORAGE_PREFIX = 'sg_student_plan_form_v12_';
 
-  const progress = (monthIndex + 1) / totalMonths;
-  const step = Math.round(startIdx + (endIdx - startIdx) * progress);
-  return ladder[Math.min(endIdx, Math.max(startIdx, step))];
+/**
+ * Maps Source 1 [AA] បណ្ណក្រីក្រ into official MoEYS គ្រួសារ field:
+ * - «មិនមាន» -> «ធម្មតា»
+ * - «ក្រ១», «ក្រ២», «ហានិភ័យ» -> «មានបណ្ណសមធម៌»
+ */
+function mapFamilyStatusFromSource1(cells: Record<string, string> | undefined): string {
+  if (!cells) return '';
+
+  const rawPoorCard = pickFieldFromCells(cells, [
+    'បណ្ណក្រីក្រ',
+    'ប័ណ្ណក្រីក្រ',
+    'បណ្ណសមធម៌',
+    'ប័ណ្ណសមធម៌',
+    'ក្រីក្រ',
+    'idpoor',
+    'poor',
+  ]);
+
+  const raw =
+    rawPoorCard ||
+    pickFieldFromCells(cells, ['ស្ថានភាពគ្រួសារ', 'គ្រួសារ', 'family']);
+
+  if (!raw) return '';
+
+  const norm = normalizeKhmerDigitsStr(raw).trim().toLowerCase();
+  const compact = norm.replace(/\s+/g, '');
+
+  // Check "មិនមាន" / none FIRST because "មិនមាន" contains "មាន"
+  if (
+    compact.includes('មិនមាន') ||
+    compact.includes('គ្មាន') ||
+    compact.includes('អត់មាន') ||
+    compact === 'អត់' ||
+    compact === 'ធម្មតា' ||
+    compact === 'no' ||
+    compact === 'none' ||
+    compact === 'normal' ||
+    compact === '-' ||
+    compact === '0'
+  ) {
+    return 'ធម្មតា';
+  }
+
+  if (
+    compact.includes('ក្រ1') ||
+    compact.includes('ក្រ2') ||
+    compact.includes('ហានិភ័យ') ||
+    compact.includes('ហានីភ័យ') ||
+    compact.includes('ក្រីក្រ') ||
+    compact.includes('សមធម៌') ||
+    compact.includes('idpoor') ||
+    compact.includes('poor') ||
+    compact.includes('មាន')
+  ) {
+    return 'មានបណ្ណសមធម៌';
+  }
+
+  return raw.trim();
 }
-
-const PLAN_STORAGE_PREFIX = 'sg_student_plan_form_v1_';
 
 export function loadSavedStudentPlanForm(storageKey: string): Partial<StudentPlanFormState> | null {
   try {
@@ -315,73 +366,529 @@ export function clearSavedStudentPlanForm(storageKey: string): void {
   }
 }
 
+type Grade7DiagLevel = (typeof GRADE_7_DIAGNOSTIC_LEVELS)[number];
+
+function detectDiagnosticLevelFromText(raw: string): Grade7DiagLevel | null {
+  const norm = normalizeKhmerDigitsStr(raw || '').toLowerCase().trim();
+  if (!norm) return null;
+  if (/(?:ទី\s*7|ថ្នាក់\s*7|grade\s*7|\bg7\b|^7$)/.test(norm)) return 'ទី៧';
+  if (/(?:ទី\s*6|ថ្នាក់\s*6|grade\s*6|\bg6\b|^6$)/.test(norm)) return 'ទី៦';
+  if (/(?:ទី\s*5|ថ្នាក់\s*5|grade\s*5|\bg5\b|^5$)/.test(norm)) return 'ទី៥';
+  if (/(?:ទី\s*4|ថ្នាក់\s*4|grade\s*4|\bg4\b|^4$)/.test(norm)) return 'ទី៤';
+  if (/(?:ទី\s*3|ថ្នាក់\s*3|grade\s*3|\bg3\b|^3$)/.test(norm)) return 'ទី៣';
+  return null;
+}
+
+function inferGradeSmartFromSource3(raw: string, colHeader = ''): MoeysGradeLetter {
+  const trimmed = (raw || '').trim().toUpperCase();
+  if (!trimmed) return '';
+  const letterMatch = trimmed.match(/(?:^|[\s(:/-])([A-F])[+-]?(?:$|[\s):/-])/);
+  if (letterMatch) return letterMatch[1] as MoeysGradeLetter;
+
+  const numStr = normalizeKhmerDigitsStr(trimmed).replace(/[^\d.]/g, '');
+  if (!numStr) return '';
+  const num = Number(numStr);
+  if (!Number.isFinite(num) || num < 0) return '';
+
+  const headerNorm = normalizeKhmerDigitsStr(colHeader || '').toLowerCase();
+  const maxScale = /50/.test(headerNorm) && !/100/.test(headerNorm) ? 50 : 100;
+  const pct = maxScale > 0 ? (num / maxScale) * 100 : num;
+  return pctToMoeysGrade(pct);
+}
+
+export interface Grade7KhmerLevelSkills {
+  letters?: string;
+  phonics?: string;
+  vocab?: string;
+  fluency?: string;
+  comprehension?: string;
+  baselineScore?: string;
+}
+
+export interface Grade7Source3ExtractedData {
+  matched: boolean;
+  khmerLevel: Grade7DiagLevel;
+  khmerLetters: string;
+  khmerPhonics: string;
+  khmerVocab: string;
+  khmerFluency: string;
+  khmerComprehension: string;
+  khmerBaseline: string;
+  khmerGrade: MoeysGradeLetter;
+  khmerByLevel: Partial<Record<Grade7DiagLevel, string>>;
+  khmerCompByLevel: Partial<Record<Grade7DiagLevel, Grade7KhmerLevelSkills>>;
+  mathLevel: Grade7DiagLevel;
+  mathRaw: string;
+  mathGrade: MoeysGradeLetter;
+  mathByLevel: Partial<Record<Grade7DiagLevel, { raw: string; grade: MoeysGradeLetter }>>;
+  mathExplicitGrades: Partial<Record<MoeysGradeLetter, string>>;
+  mathExplicitByLevel: Partial<Record<Grade7DiagLevel, Partial<Record<MoeysGradeLetter, string>>>>;
+  matchedColumnsPreview: Array<{ label: string; value: string; subject: 'khmer' | 'math' }>;
+}
+
+/**
+ * Extracts Grade 7 Foundational Khmer & Mathematics diagnostic test data
+ * strictly from Source 3 (matched by Student ID / អត្តលេខ).
+ * Supports single-tab wide format, multi-tab (separate Khmer & Math tabs),
+ * merged multi-row headers, standalone A–F grade columns, and multi-row per-level (ទី៧–ទី៣) tables.
+ */
+export function extractGrade7DiagnosticFromSource3(
+  source3Cells?: Record<string, string>,
+  source3Rows?: Array<Record<string, string>>
+): Grade7Source3ExtractedData {
+  const rowsList =
+    source3Rows && source3Rows.length > 0
+      ? source3Rows
+      : source3Cells && Object.keys(source3Cells).length > 0
+      ? [source3Cells]
+      : [];
+
+  const result: Grade7Source3ExtractedData = {
+    matched: rowsList.length > 0,
+    khmerLevel: 'ទី៧',
+    khmerLetters: '',
+    khmerPhonics: '',
+    khmerVocab: '',
+    khmerFluency: '',
+    khmerComprehension: '',
+    khmerBaseline: '',
+    khmerGrade: '',
+    khmerByLevel: {},
+    khmerCompByLevel: {},
+    mathLevel: 'ទី៧',
+    mathRaw: '',
+    mathGrade: '',
+    mathByLevel: {},
+    mathExplicitGrades: {},
+    mathExplicitByLevel: {},
+    matchedColumnsPreview: [],
+  };
+
+  if (rowsList.length === 0) return result;
+
+  const seenPreview = new Set<string>();
+  const addPreview = (label: string, value: string, subject: 'khmer' | 'math') => {
+    const key = `${subject}:${label}`;
+    if (value && !seenPreview.has(key)) {
+      seenPreview.add(key);
+      result.matchedColumnsPreview.push({ label, value, subject });
+    }
+  };
+
+  const isKhmerKey = (k: string) =>
+    /ខ្មែរ|ភាសាខ្មែរ|អក្សរសាស្ត្រ|khmer|\bkhm\b|\bkm\b/i.test(k);
+  const isMathKey = (k: string) => /គណិត|គណិតវិទ្យា|math|\bmat\b/i.test(k);
+  const isLevelKey = (k: string) => /កម្រិតថ្នាក់|កម្រិតសិក្សា|កម្រិត|level/i.test(k);
+  const isIgnoreIdOrMetaKey = (k: string) =>
+    k === '__tabTitle' ||
+    k.startsWith('__col:') ||
+    k.startsWith('__hdr:') ||
+    /អត្តលេខ|ឈ្មោះ|គោត្តនាម|នាមត្រកូល|នាមខ្លួន|ភេទ|ទូរស័ព្ទ|phone|tel|dob|កំណើត|ល\.រ|លេខរៀង|^\s*no\s*$|ត្រីមាស|ចុងឆ្នាំ|ផែន|សម្រេច/i.test(
+      k
+    );
+
+  const isLettersKey = (k: string) => /ស្គាល់តួអក្សរ|តួអក្សរ|letter/i.test(k);
+  const isPhonicsKey = (k: string) => /ស្គាល់សូរ|\bសូរ\b|សូរ|phonic|sound/i.test(k);
+  const isVocabKey = (k: string) => /វាក្យស័ព្ទ|វាក្យ|ពាក្យ|vocab/i.test(k);
+  const isFluencyKey = (k: string) => /អានស្ទាត់|ស្ទាត់|fluency/i.test(k);
+  const isCompKey = (k: string) => /អានយល់ន័យ|យល់ន័យ|comprehension/i.test(k);
+
+  const extractStandaloneGradeColLetter = (rawKey: string): MoeysGradeLetter => {
+    // Strip deduplication suffix like " (K)" or merged parent like "គណិតវិទ្យា | A"
+    const withoutColSuffix = rawKey.replace(/\s*\([A-Z]{1,3}\)\s*$/, '').trim();
+    const lastSegment = withoutColSuffix.split('|').pop()?.trim() || withoutColSuffix;
+    const exactMatch = lastSegment.match(/^([A-F])$/i);
+    if (exactMatch) return exactMatch[1].toUpperCase() as MoeysGradeLetter;
+    const prefixedMatch = withoutColSuffix.match(/(?:គណិត|math|និទ្ទេស|កម្រិត)[\s\-_:|()]*([A-F])$/i);
+    if (prefixedMatch) return prefixedMatch[1].toUpperCase() as MoeysGradeLetter;
+    return '';
+  };
+
+  rowsList.forEach((rowCells) => {
+    const tabTitle = (rowCells.__tabTitle || '').trim();
+    const tabIsKhmer = tabTitle ? isKhmerKey(tabTitle) && !isMathKey(tabTitle) : false;
+    const tabIsMath = tabTitle ? isMathKey(tabTitle) && !isKhmerKey(tabTitle) : false;
+
+    const subjectCellVal = pickFieldFromCells(rowCells, ['មុខវិជ្ជា', 'subject']).toLowerCase();
+    const rowIsKhmer = subjectCellVal ? isKhmerKey(subjectCellVal) : tabIsKhmer;
+    const rowIsMath = subjectCellVal ? isMathKey(subjectCellVal) : tabIsMath;
+
+    const entries = Object.entries(rowCells);
+
+    // Count how many standalone A–F columns exist in this row's schema (detects Math A–F matrix even on wide tabs!)
+    const standaloneAFCount = entries.filter(([k]) => Boolean(extractStandaloneGradeColLetter(k))).length;
+    const hasMathAFMatrix = standaloneAFCount >= 3;
+
+    // Detect row-level diagnostic level (ទី៧–ទី៣) if present
+    let rowKhmerLevel: Grade7DiagLevel | null = null;
+    let rowMathLevel: Grade7DiagLevel | null = null;
+    let rowGenericLevel: Grade7DiagLevel | null = null;
+
+    for (const [rawKey, rawVal] of entries) {
+      const val = (rawVal || '').trim();
+      if (!val || isIgnoreIdOrMetaKey(rawKey)) continue;
+      const keyLower = rawKey.toLowerCase();
+      if (!isLevelKey(keyLower)) continue;
+      const lvl = detectDiagnosticLevelFromText(val);
+      if (!lvl) continue;
+      if (isKhmerKey(keyLower) || rowIsKhmer) {
+        rowKhmerLevel = lvl;
+        result.khmerLevel = lvl;
+      } else if (isMathKey(keyLower) || rowIsMath) {
+        rowMathLevel = lvl;
+        result.mathLevel = lvl;
+      } else {
+        rowGenericLevel = lvl;
+      }
+    }
+
+    if (rowGenericLevel) {
+      if (!rowKhmerLevel && !rowIsMath) {
+        rowKhmerLevel = rowGenericLevel;
+        result.khmerLevel = rowGenericLevel;
+      }
+      if (!rowMathLevel && !rowIsKhmer) {
+        rowMathLevel = rowGenericLevel;
+        result.mathLevel = rowGenericLevel;
+      }
+    }
+
+    const activeKhmerLvl: Grade7DiagLevel = rowKhmerLevel || result.khmerLevel || 'ទី៧';
+    const activeMathLvl: Grade7DiagLevel = rowMathLevel || result.mathLevel || 'ទី៧';
+
+    const ensureKhmerLvlBucket = (lvl: Grade7DiagLevel) => {
+      if (!result.khmerCompByLevel[lvl]) result.khmerCompByLevel[lvl] = {};
+      return result.khmerCompByLevel[lvl]!;
+    };
+    const ensureMathLvlBucket = (lvl: Grade7DiagLevel) => {
+      if (!result.mathExplicitByLevel[lvl]) result.mathExplicitByLevel[lvl] = {};
+      return result.mathExplicitByLevel[lvl]!;
+    };
+
+    // Exact Source 3 Khmer diagnostic mapping (alternating ពិន្ទុ / និទ្ទេស — take ONLY និទ្ទេស!):
+    // ១. ស្គាល់តួអក្សរ (letters)      នៅថ្នាក់ទី៣ ← [J] និទ្ទេស (skip [I])
+    // ២. ស្គាល់សូរ (phonics)         នៅថ្នាក់ទី៤ ← [L] និទ្ទេស (skip [K])
+    // ៣. វាក្យស័ព្ទ (vocab)          នៅថ្នាក់ទី៥ ← [N] និទ្ទេស (skip [M])
+    // ៤. អានស្ទាត់ (fluency)         នៅថ្នាក់ទី៦ ← [P] និទ្ទេស (skip [O])
+    // ៥. អានយល់ន័យ (comprehension)   នៅថ្នាក់ទី៧ ← [R] និទ្ទេស (when [R] is និទ្ទេស; skip [Q])
+    const consumedExplicitKeys = new Set<string>();
+    const markColConsumed = (colLetter: string) => {
+      const hdr = (rowCells[`__hdr:${colLetter}`] || '').trim();
+      if (hdr) consumedExplicitKeys.add(hdr);
+    };
+
+    const explicitKhmerGradeSlots: Array<{
+      gradeCol: string;
+      skipScoreCol: string;
+      level: Grade7DiagLevel;
+      field: keyof Grade7KhmerLevelSkills;
+      labelKm: string;
+      requireGradeHeader?: boolean;
+    }> = [
+      { gradeCol: 'J', skipScoreCol: 'I', level: 'ទី៣', field: 'letters', labelKm: '១. ស្គាល់តួអក្សរ · ទី៣' },
+      { gradeCol: 'L', skipScoreCol: 'K', level: 'ទី៤', field: 'phonics', labelKm: '២. ស្គាល់សូរ · ទី៤' },
+      { gradeCol: 'N', skipScoreCol: 'M', level: 'ទី៥', field: 'vocab', labelKm: '៣. វាក្យស័ព្ទ · ទី៥' },
+      { gradeCol: 'P', skipScoreCol: 'O', level: 'ទី៦', field: 'fluency', labelKm: '៤. អានស្ទាត់ · ទី៦' },
+      {
+        gradeCol: 'R',
+        skipScoreCol: 'Q',
+        level: 'ទី៧',
+        field: 'comprehension',
+        labelKm: '៥. អានយល់ន័យ · ទី៧',
+        requireGradeHeader: true,
+      },
+    ];
+
+    if (!tabIsMath) {
+      explicitKhmerGradeSlots.forEach((slot) => {
+        const hdr = (rowCells[`__hdr:${slot.gradeCol}`] || '').trim();
+        const val = (rowCells[`__col:${slot.gradeCol}`] || '').trim();
+        const isMathCol = isMathKey(hdr) && !isKhmerKey(hdr);
+        if (isMathCol) return;
+
+        const isGradeHeader = /និទ្ទេស/i.test(hdr);
+        if (slot.requireGradeHeader && (!isGradeHeader || /រួម|សរុប|ដើមឆ្នាំ/i.test(hdr))) {
+          return;
+        }
+
+        // Consume both the grade column and its preceding score column so raw scores never leak into other rows
+        markColConsumed(slot.gradeCol);
+        markColConsumed(slot.skipScoreCol);
+
+        if (val && val !== '-' && val !== '—') {
+          const existingVal = result.khmerCompByLevel[slot.level]?.[slot.field];
+          if (isGradeHeader || !existingVal) {
+            ensureKhmerLvlBucket(slot.level)[slot.field] = val;
+            addPreview(`[${slot.gradeCol}] និទ្ទេស (${slot.labelKm})`, val, 'khmer');
+          }
+        }
+      });
+
+      // Exact Source 3 Khmer baseline overall grade:
+      // កម្រិតពិន្ទុនៅដើមឆ្នាំ ← [AG] និទ្ទេស (skip [AF] score column)
+      const colAGHdr = (rowCells['__hdr:AG'] || '').trim();
+      const colAGVal = (rowCells['__col:AG'] || '').trim();
+      if (colAGHdr || colAGVal) {
+        markColConsumed('AG');
+        markColConsumed('AF');
+        if (colAGVal && colAGVal !== '-' && colAGVal !== '—') {
+          const agGrade = inferGradeSmartFromSource3(colAGVal, colAGHdr);
+          ensureKhmerLvlBucket('ទី៧').baselineScore = colAGVal;
+          result.khmerBaseline = colAGVal;
+          result.khmerLevel = 'ទី៧';
+          if (agGrade) result.khmerGrade = agGrade;
+          addPreview('[AG] និទ្ទេស (កម្រិតពិន្ទុនៅដើមឆ្នាំ)', colAGVal, 'khmer');
+        }
+      }
+    }
+
+    // Exact Source 3 Mathematics start-of-year grade:
+    // មុខវិជ្ជាគណិតវិទ្យា ← [AI] និទ្ទេស (skip [AH] score column)
+    // បើ [AI] និទ្ទេសណា (A–F) គឺថ្នាក់ «ទី៧» tick ✅ ក្នុងជួរឈរនិទ្ទេសហ្នឹង!
+    let hasExplicitMathAI = false;
+    const colAIHdr = (rowCells['__hdr:AI'] || '').trim();
+    const colAIVal = (rowCells['__col:AI'] || '').trim();
+    if (colAIHdr || colAIVal) {
+      markColConsumed('AI');
+      markColConsumed('AH');
+      if (colAIVal && colAIVal !== '-' && colAIVal !== '—') {
+        const aiGrade = inferGradeSmartFromSource3(colAIVal, colAIHdr);
+        if (aiGrade) {
+          hasExplicitMathAI = true;
+          result.mathLevel = 'ទី៧';
+          result.mathGrade = aiGrade;
+          result.mathRaw = '✅';
+          result.mathExplicitGrades = { [aiGrade]: '✅' };
+          result.mathExplicitByLevel['ទី៧'] = { [aiGrade]: '✅' };
+          result.mathByLevel['ទី៧'] = { raw: '✅', grade: aiGrade };
+          addPreview(`[AI] និទ្ទេស (គណិតវិទ្យា ទី៧ → ${aiGrade} ✅)`, colAIVal, 'math');
+        }
+      }
+    }
+
+    const hasExplicitKhmerBaselineAG = Boolean(
+      !tabIsMath &&
+        rowCells['__col:AG'] &&
+        rowCells['__col:AG'].trim() &&
+        rowCells['__col:AG'].trim() !== '-' &&
+        rowCells['__col:AG'].trim() !== '—'
+    );
+
+    for (const [rawKey, rawVal] of entries) {
+      const val = (rawVal || '').trim();
+      if (!val || val === '-' || val === '—' || isIgnoreIdOrMetaKey(rawKey)) continue;
+      if (consumedExplicitKeys.has(rawKey)) continue;
+      const keyLower = rawKey.toLowerCase();
+
+      // Skip level-only cells already processed above
+      if (isLevelKey(keyLower) && detectDiagnosticLevelFromText(val) && !/ពិន្ទុ/.test(keyLower)) {
+        continue;
+      }
+
+      // 1. Khmer 5 foundational competencies (ស្គាល់តួអក្សរ .. អានយល់ន័យ)
+      const headerLvl = detectDiagnosticLevelFromText(rawKey);
+      const khLvlTarget = headerLvl || activeKhmerLvl;
+      if (isLettersKey(keyLower)) {
+        if (!result.khmerLetters) result.khmerLetters = val;
+        ensureKhmerLvlBucket(khLvlTarget).letters = val;
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+      if (isPhonicsKey(keyLower)) {
+        if (!result.khmerPhonics) result.khmerPhonics = val;
+        ensureKhmerLvlBucket(khLvlTarget).phonics = val;
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+      if (isVocabKey(keyLower)) {
+        if (!result.khmerVocab) result.khmerVocab = val;
+        ensureKhmerLvlBucket(khLvlTarget).vocab = val;
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+      if (isFluencyKey(keyLower)) {
+        if (!result.khmerFluency) result.khmerFluency = val;
+        ensureKhmerLvlBucket(khLvlTarget).fluency = val;
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+      if (isCompKey(keyLower)) {
+        if (!result.khmerComprehension) result.khmerComprehension = val;
+        ensureKhmerLvlBucket(khLvlTarget).comprehension = val;
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+
+      // 2. Explicit Math A–F columns (works on Math tab, tall row, OR wide table with A–F columns!)
+      const afLetter = extractStandaloneGradeColLetter(rawKey);
+      if (
+        !hasExplicitMathAI &&
+        afLetter &&
+        (isMathKey(keyLower) || rowIsMath || hasMathAFMatrix) &&
+        !isKhmerKey(keyLower)
+      ) {
+        const mathLvlTarget = headerLvl || activeMathLvl;
+        result.mathExplicitGrades[afLetter] = val;
+        ensureMathLvlBucket(mathLvlTarget)[afLetter] = val;
+        if (!result.mathGrade) result.mathGrade = afLetter;
+        addPreview(rawKey, val, 'math');
+        continue;
+      }
+
+      // 3. Explicit per-level Khmer / Math columns (e.g. "ខ្មែរ ទី៧", "គណិត ទី៦")
+      if (headerLvl && (isKhmerKey(keyLower) || rowIsKhmer) && !isMathKey(keyLower)) {
+        if (!(hasExplicitKhmerBaselineAG && headerLvl === 'ទី៧')) {
+          result.khmerByLevel[headerLvl] = val;
+          ensureKhmerLvlBucket(headerLvl).baselineScore = val;
+          addPreview(rawKey, val, 'khmer');
+        }
+        continue;
+      }
+      if (headerLvl && (isMathKey(keyLower) || rowIsMath) && !isKhmerKey(keyLower)) {
+        if (!(hasExplicitMathAI && headerLvl === 'ទី៧')) {
+          result.mathByLevel[headerLvl] = {
+            raw: val,
+            grade: inferGradeSmartFromSource3(val, rawKey),
+          };
+          addPreview(rawKey, val, 'math');
+        }
+        continue;
+      }
+
+      // 4. Overall Khmer baseline score/grade column in Source 3
+      const isBaselineMetricHeader =
+        /កម្រិតពិន្ទុ|ពិន្ទុនៅដើមឆ្នាំ|ដើមឆ្នាំ|ពិន្ទុ|និទ្ទេស|លទ្ធផល|score|grade/i.test(keyLower);
+      if ((isKhmerKey(keyLower) && !isMathKey(keyLower)) || (rowIsKhmer && isBaselineMetricHeader)) {
+        if (hasExplicitKhmerBaselineAG) continue;
+        const lvlInVal = detectDiagnosticLevelFromText(val);
+        const inferredG = inferGradeSmartFromSource3(val, rawKey);
+        if (lvlInVal && !inferredG && !/\d{2,}/.test(normalizeKhmerDigitsStr(val))) {
+          result.khmerLevel = lvlInVal;
+        } else {
+          if (!result.khmerBaseline) {
+            result.khmerBaseline = val;
+          } else if (inferredG && !result.khmerBaseline.toUpperCase().includes(inferredG)) {
+            result.khmerBaseline = `${result.khmerBaseline} (${inferredG})`;
+          }
+          ensureKhmerLvlBucket(activeKhmerLvl).baselineScore = val;
+          if (inferredG && !result.khmerGrade) result.khmerGrade = inferredG;
+        }
+        addPreview(rawKey, val, 'khmer');
+        continue;
+      }
+
+      // 5. Overall Math baseline score/grade column in Source 3
+      if ((isMathKey(keyLower) && !isKhmerKey(keyLower)) || (rowIsMath && isBaselineMetricHeader)) {
+        if (hasExplicitMathAI) continue;
+        const lvlInVal = detectDiagnosticLevelFromText(val);
+        const inferredG = inferGradeSmartFromSource3(val, rawKey);
+        if (lvlInVal && !inferredG && !/\d{2,}/.test(normalizeKhmerDigitsStr(val))) {
+          result.mathLevel = lvlInVal;
+        } else {
+          if (!result.mathRaw) {
+            result.mathRaw = val;
+          } else if (inferredG && !result.mathRaw.toUpperCase().includes(inferredG)) {
+            result.mathRaw = `${result.mathRaw} (${inferredG})`;
+          }
+          if (inferredG && !result.mathGrade) result.mathGrade = inferredG;
+          result.mathByLevel[activeMathLvl] = {
+            raw: val,
+            grade: inferredG || result.mathGrade,
+          };
+        }
+        addPreview(rawKey, val, 'math');
+      }
+    }
+  });
+
+  if (!result.khmerGrade && result.khmerBaseline) {
+    result.khmerGrade = inferGradeSmartFromSource3(result.khmerBaseline);
+  }
+  if (!result.mathGrade && result.mathRaw) {
+    result.mathGrade = inferGradeSmartFromSource3(result.mathRaw);
+  }
+
+  return result;
+}
+
 function buildDefaultGrade7KhmerDiag(
   savedRows?: Grade7KhmerDiagRow[],
-  khmerHit?: SubjectScoreItem
+  s3Diag?: Grade7Source3ExtractedData
 ): Grade7KhmerDiagRow[] {
-  return GRADE_7_DIAGNOSTIC_LEVELS.map((levelKm, idx) => {
+  return GRADE_7_DIAGNOSTIC_LEVELS.map((levelKm) => {
     const saved = savedRows?.find((r) => r.levelKm === levelKm);
-    const isGrade7Row = idx === 0;
-    const baseGrade = isGrade7Row ? khmerHit?.grade || '' : '';
-    const targetGrade =
-      isGrade7Row && khmerHit
-        ? khmerHit.targetGrade
-        : baseGrade
-        ? suggestSubjectTargetLetter(baseGrade)
-        : '';
-    const baseScoreText =
-      isGrade7Row && khmerHit
-        ? `${khmerHit.rawScore}${khmerHit.grade ? ` (${khmerHit.grade})` : ''}`
-        : '';
+    const isTargetLevel = Boolean(s3Diag?.matched && s3Diag.khmerLevel === levelKm);
+    const perLevelSkills = s3Diag?.khmerCompByLevel[levelKm];
+    const perLevelVal = perLevelSkills?.baselineScore || s3Diag?.khmerByLevel[levelKm] || '';
+
+    const baseScoreText = perLevelVal
+      ? perLevelVal
+      : isTargetLevel && s3Diag
+      ? s3Diag.khmerBaseline
+      : '';
 
     return {
       levelKm,
-      letters: saved?.letters ?? '',
-      phonics: saved?.phonics ?? '',
-      vocab: saved?.vocab ?? '',
-      fluency: saved?.fluency ?? '',
-      comprehension: saved?.comprehension ?? '',
+      letters:
+        saved?.letters ??
+        (perLevelSkills?.letters ?? (isTargetLevel && s3Diag ? s3Diag.khmerLetters : '')),
+      phonics:
+        saved?.phonics ??
+        (perLevelSkills?.phonics ?? (isTargetLevel && s3Diag ? s3Diag.khmerPhonics : '')),
+      vocab:
+        saved?.vocab ??
+        (perLevelSkills?.vocab ?? (isTargetLevel && s3Diag ? s3Diag.khmerVocab : '')),
+      fluency:
+        saved?.fluency ??
+        (perLevelSkills?.fluency ?? (isTargetLevel && s3Diag ? s3Diag.khmerFluency : '')),
+      comprehension:
+        saved?.comprehension ??
+        (perLevelSkills?.comprehension ??
+          (isTargetLevel && s3Diag ? s3Diag.khmerComprehension : '')),
       baselineScore: saved?.baselineScore ?? baseScoreText,
-      q1: {
-        plan: saved?.q1?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 0, 4) : ''),
-        actual: saved?.q1?.actual ?? '',
-      },
-      q2: {
-        plan: saved?.q2?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 1, 4) : ''),
-        actual: saved?.q2?.actual ?? '',
-      },
-      q3: {
-        plan: saved?.q3?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 2, 4) : ''),
-        actual: saved?.q3?.actual ?? '',
-      },
-      q4: {
-        plan: saved?.q4?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 3, 4) : ''),
-        actual: saved?.q4?.actual ?? '',
-      },
-      endYear: {
-        plan: saved?.endYear?.plan ?? (isGrade7Row ? targetGrade : ''),
-        actual: saved?.endYear?.actual ?? '',
-      },
+      // Quarterly & End-of-Year cells left blank by default for students to fill by hand
+      q1: { plan: saved?.q1?.plan ?? '', actual: saved?.q1?.actual ?? '' },
+      q2: { plan: saved?.q2?.plan ?? '', actual: saved?.q2?.actual ?? '' },
+      q3: { plan: saved?.q3?.plan ?? '', actual: saved?.q3?.actual ?? '' },
+      q4: { plan: saved?.q4?.plan ?? '', actual: saved?.q4?.actual ?? '' },
+      endYear: { plan: saved?.endYear?.plan ?? '', actual: saved?.endYear?.actual ?? '' },
     };
   });
 }
 
 function buildDefaultGrade7MathDiag(
   savedRows?: Grade7MathDiagRow[],
-  mathHit?: SubjectScoreItem
+  s3Diag?: Grade7Source3ExtractedData
 ): Grade7MathDiagRow[] {
-  return GRADE_7_DIAGNOSTIC_LEVELS.map((levelKm, idx) => {
+  return GRADE_7_DIAGNOSTIC_LEVELS.map((levelKm) => {
     const saved = savedRows?.find((r) => r.levelKm === levelKm);
-    const isGrade7Row = idx === 0;
-    const baseGrade = isGrade7Row ? mathHit?.grade || '' : '';
-    const targetGrade =
-      isGrade7Row && mathHit
-        ? mathHit.targetGrade
-        : baseGrade
-        ? suggestSubjectTargetLetter(baseGrade)
-        : '';
-    const markFor = (letter: MoeysGradeLetter) =>
-      isGrade7Row && baseGrade === letter ? mathHit?.rawScore || '✓' : '';
+    const isTargetLevel = Boolean(s3Diag?.matched && s3Diag.mathLevel === levelKm);
+    const perLevelHit = s3Diag?.mathByLevel[levelKm];
+    const perLevelExplicit = s3Diag?.mathExplicitByLevel[levelKm];
+
+    const baseGrade: MoeysGradeLetter = perLevelHit
+      ? perLevelHit.grade
+      : isTargetLevel && s3Diag
+      ? s3Diag.mathGrade
+      : '';
+    const rawVal = perLevelHit
+      ? perLevelHit.raw
+      : isTargetLevel && s3Diag
+      ? s3Diag.mathRaw
+      : '';
+
+    const markFor = (letter: MoeysGradeLetter) => {
+      if (perLevelExplicit?.[letter]) {
+        return perLevelExplicit[letter] || '';
+      }
+      if (isTargetLevel && s3Diag?.mathExplicitGrades[letter]) {
+        return s3Diag.mathExplicitGrades[letter] || '';
+      }
+      if (baseGrade === letter) {
+        return rawVal || '✓';
+      }
+      return '';
+    };
 
     return {
       levelKm,
@@ -391,26 +898,12 @@ function buildDefaultGrade7MathDiag(
       gradeD: saved?.gradeD ?? markFor('D'),
       gradeE: saved?.gradeE ?? markFor('E'),
       gradeF: saved?.gradeF ?? markFor('F'),
-      q1: {
-        plan: saved?.q1?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 0, 4) : ''),
-        actual: saved?.q1?.actual ?? '',
-      },
-      q2: {
-        plan: saved?.q2?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 1, 4) : ''),
-        actual: saved?.q2?.actual ?? '',
-      },
-      q3: {
-        plan: saved?.q3?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 2, 4) : ''),
-        actual: saved?.q3?.actual ?? '',
-      },
-      q4: {
-        plan: saved?.q4?.plan ?? (isGrade7Row ? buildProgressiveMonthlyPlan(baseGrade, targetGrade, 3, 4) : ''),
-        actual: saved?.q4?.actual ?? '',
-      },
-      endYear: {
-        plan: saved?.endYear?.plan ?? (isGrade7Row ? targetGrade : ''),
-        actual: saved?.endYear?.actual ?? '',
-      },
+      // Quarterly & End-of-Year cells left blank by default for students to fill by hand
+      q1: { plan: saved?.q1?.plan ?? '', actual: saved?.q1?.actual ?? '' },
+      q2: { plan: saved?.q2?.plan ?? '', actual: saved?.q2?.actual ?? '' },
+      q3: { plan: saved?.q3?.plan ?? '', actual: saved?.q3?.actual ?? '' },
+      q4: { plan: saved?.q4?.plan ?? '', actual: saved?.q4?.actual ?? '' },
+      endYear: { plan: saved?.endYear?.plan ?? '', actual: saved?.endYear?.actual ?? '' },
     };
   });
 }
@@ -470,50 +963,90 @@ export function buildBlankStudentPlanFormState(params: {
 
 export function buildStudentPlanFormState(params: {
   plan: StudentPlanDraft;
-  templateTypeOverride?: StudentPlanTemplateType;
   schoolTitle: string;
   schoolProfile?: SchoolProfile;
 }): StudentPlanFormState {
-  const { plan, templateTypeOverride, schoolTitle, schoolProfile } = params;
-  const templateType = templateTypeOverride || detectStudentPlanTemplateType(plan.gradeClass);
+  const { plan, schoolTitle, schoolProfile } = params;
+  // Resolve concise grade+room from Source 1 [O] ថ្នាក់ទី + [P] បន្ទប់ (e.g. "12A", "7B")
+  const source1GradeClass =
+    extractGradeClassFromCells(plan.source1Cells) ||
+    formatGradeRoomClass(plan.gradeClass) ||
+    plan.gradeClass;
+  // Strictly enforce: Grade 7 uses Grade 7 template ONLY; Grades 8–12 use Grades 8–12 template ONLY
+  const templateType = detectStudentPlanTemplateType(source1GradeClass);
   const months = getMonthsForTemplate(templateType);
   const storageKey = `${plan.studentId4 || plan.key}_${templateType}`;
   const saved = loadSavedStudentPlanForm(storageKey);
 
-  const familyStatusAuto =
-    pickFieldFromCells(plan.source3Cells, ['ស្ថានភាពគ្រួសារ', 'គ្រួសារ', 'ក្រីក្រ', 'family', 'poor']) ||
-    '';
+  // 1. SOURCE 1 (ប្រភពទី ១): Authoritative Student Profile Information
+  const familyStatusAuto = mapFamilyStatusFromSource1(plan.source1Cells);
   const primarySchoolAuto =
-    pickFieldFromCells(plan.source3Cells, ['បឋម', 'សាលាដើម', 'primary']) || '';
+    pickFieldFromCells(plan.source1Cells, ['បឋម', 'សាលាដើម', 'primary']) || '';
+  const parentNameAuto =
+    extractParentsWithOccupationFromCells(plan.source1Cells) ||
+    plan.guardianName ||
+    pickFieldFromCells(plan.source1Cells, ['ឈ្មោះមាតាបិតា', 'មាតាបិតា', 'អាណាព្យាបាល', 'ឪពុក', 'ម្តាយ', 'parent', 'guardian']) ||
+    '';
+  const parentPhoneAuto =
+    plan.guardianPhone ||
+    pickFieldFromCells(plan.source1Cells, ['ទូរស័ព្ទអាណាព្យាបាល', 'ទូរស័ព្ទមាតាបិតា', 'លេខទូរស័ព្ទ', 'ទូរស័ព្ទ', 'phone', 'tel']) ||
+    '';
   const teacherNameAuto =
-    pickFieldFromCells(plan.source3Cells, ['គ្រូបន្ទុក', 'គ្រូ', 'teacher']) || '';
+    plan.homeroomTeacherName ||
+    pickFieldFromCells(plan.source1Cells, ['គ្រូបន្ទុក', 'គ្រូទទួលបន្ទុក', 'teacher']) ||
+    '';
   const teacherPhoneAuto =
-    pickFieldFromCells(plan.source3Cells, ['ទូរស័ព្ទគ្រូ', 'teacher phone']) || '';
+    plan.homeroomTeacherPhone ||
+    pickFieldFromCells(plan.source1Cells, ['ទូរស័ព្ទគ្រូ', 'teacher phone']) ||
+    '';
 
-  // Map Source 2 scores into the exact 10 official MoEYS subjects (and preserve any extra Source 2 subjects too)
-  const matchedScoreSet = new Set<SubjectScoreItem>();
+  // 2. SOURCE 2 (ប្រភពទី ២ — matched by [B] អត្តលេខ): Baseline Scores for All 10 Official Subjects
+  // Direct column mapping: [I] ភាសាខ្មែរ, [J] គណិតវិទ្យា, [Y] ភាសាបរទេស, [K] រូបវិទ្យា, [L] គីមីវិទ្យា,
+  // [M] ជីវវិទ្យា, [Q] ផែនដីវិទ្យា, [P] សីល-ពលរដ្ឋ, [N] ប្រវត្តិវិទ្យា, [R] ភូមិវិទ្យា
+  // Monthly & End-of-Year plan/actual columns are left BLANK by default so students write them by hand!
   const rows: StudentPlanSubjectRowState[] = OFFICIAL_10_SUBJECTS.map((subj) => {
+    const rawFromSource2Cell = pickFieldFromCells(plan.source2Cells, subj.matchHints);
     const hit = findMatchingSubjectScore(subj, plan.subjectScores);
-    if (hit) matchedScoreSet.add(hit);
+    const maxScore = hit?.maxScore || subj.defaultMaxScore;
 
-    const baselineGrade: MoeysGradeLetter = hit?.grade || (plan.subjectScores.length === 0 ? plan.baselineGrade : '');
-    const baselineVal = hit
-      ? `${hit.rawScore}${hit.grade ? ` (${hit.grade})` : ''}`
-      : '';
-    const endPlan = hit
-      ? hit.targetGrade
-      : baselineGrade
-      ? suggestSubjectTargetLetter(baselineGrade)
-      : '';
+    const rawCandidate =
+      rawFromSource2Cell && rawFromSource2Cell !== '-' && rawFromSource2Cell !== '—'
+        ? rawFromSource2Cell
+        : hit?.rawScore || '';
+
+    const trimmedCandidate = rawCandidate.trim();
+    const upperLetter = trimmedCandidate.toUpperCase().replace(/[+\-]/g, '');
+    const isPureLetter =
+      upperLetter === 'A' ||
+      upperLetter === 'B' ||
+      upperLetter === 'C' ||
+      upperLetter === 'D' ||
+      upperLetter === 'E' ||
+      upperLetter === 'F';
+
+    let baselineGrade: MoeysGradeLetter = '';
+    let baselineVal = '';
+
+    if (trimmedCandidate) {
+      if (isPureLetter) {
+        baselineGrade = upperLetter as MoeysGradeLetter;
+        baselineVal = upperLetter;
+      } else {
+        baselineGrade = inferGradeFromCellText(trimmedCandidate, maxScore) || hit?.grade || '';
+        const alreadyHasParenGrade = /\([A-F]\)/i.test(trimmedCandidate);
+        baselineVal =
+          baselineGrade && !alreadyHasParenGrade
+            ? `${trimmedCandidate} (${baselineGrade})`
+            : trimmedCandidate;
+      }
+    }
 
     const savedRow = saved?.rows?.find((r) => r.subjectId === subj.id);
     const monthCells: Record<string, StudentPlanMonthlyCell> = {};
-    months.forEach((m, mIdx) => {
+    months.forEach((m) => {
       const savedCell = savedRow?.months?.[m.key];
       monthCells[m.key] = {
-        plan:
-          savedCell?.plan ??
-          buildProgressiveMonthlyPlan(baselineGrade, (endPlan as MoeysGradeLetter) || 'C', mIdx, months.length),
+        plan: savedCell?.plan ?? '',
         actual: savedCell?.actual ?? '',
       };
     });
@@ -521,64 +1054,44 @@ export function buildStudentPlanFormState(params: {
     return {
       subjectId: subj.id,
       labelKm: subj.labelKm,
-      maxScore: hit?.maxScore || subj.defaultMaxScore,
+      maxScore,
       baseline: savedRow?.baseline ?? baselineVal,
       baselineGrade,
       months: monthCells,
-      endPlan: savedRow?.endPlan ?? endPlan,
+      endPlan: savedRow?.endPlan ?? '',
       endActual: savedRow?.endActual ?? '',
     };
   });
 
-  // Append any additional Source 2 subjects not covered by the 10 core subjects
-  let extraCounter = OFFICIAL_10_SUBJECTS.length + 1;
-  plan.subjectScores.forEach((extra) => {
-    if (matchedScoreSet.has(extra)) return;
-    const subId = `extra_${extraCounter}`;
-    const savedRow = saved?.rows?.find((r) => r.subjectId === subId);
-    const monthCells: Record<string, StudentPlanMonthlyCell> = {};
-    months.forEach((m, mIdx) => {
-      const savedCell = savedRow?.months?.[m.key];
-      monthCells[m.key] = {
-        plan:
-          savedCell?.plan ??
-          buildProgressiveMonthlyPlan(extra.grade, extra.targetGrade, mIdx, months.length),
-        actual: savedCell?.actual ?? '',
-      };
-    });
-    rows.push({
-      subjectId: subId,
-      labelKm: `${extraCounter}. ${extra.subject}`,
-      maxScore: extra.maxScore,
-      baseline: savedRow?.baseline ?? `${extra.rawScore}${extra.grade ? ` (${extra.grade})` : ''}`,
-      baselineGrade: extra.grade,
-      months: monthCells,
-      endPlan: savedRow?.endPlan ?? extra.targetGrade,
-      endActual: savedRow?.endActual ?? '',
-    });
-    extraCounter += 1;
-  });
+  // 3. SOURCE 3 (ប្រភពទី ៣ — matched by អត្តលេខ): Grade 7 Foundational Khmer & Mathematics Diagnostic Data
+  const s3Grade7Diag = extractGrade7DiagnosticFromSource3(plan.source3Cells, plan.source3Rows);
 
-  const khmerScoreHit = findMatchingSubjectScore(OFFICIAL_10_SUBJECTS[0], plan.subjectScores);
-  const mathScoreHit = findMatchingSubjectScore(OFFICIAL_10_SUBJECTS[1], plan.subjectScores);
+  // Authoritative Source 1 full name ([E] នាមត្រកូល + [F] នាមខ្លួន) & exact [D] អត្តលេខ (e.g. "02247")
+  const source1FullName = extractFullNameFromCells(plan.source1Cells) || plan.studentName;
+  const source1ExactId =
+    pickFieldFromCells(plan.source1Cells, ['អត្តលេខ', 'student id', 'student_id', 'លេខសម្គាល់']) ||
+    (plan.studentId && !plan.studentId.startsWith('S1-') ? plan.studentId : '') ||
+    plan.studentId4 ||
+    plan.studentId ||
+    '';
 
   return {
     templateType,
-    studentName: saved?.studentName ?? plan.studentName,
-    studentId4: saved?.studentId4 ?? (plan.studentId4 || plan.studentId || ''),
+    studentName: saved?.studentName ?? source1FullName,
+    studentId4: saved?.studentId4 ?? source1ExactId,
     gender: saved?.gender ?? plan.gender,
-    gradeClass: saved?.gradeClass ?? plan.gradeClass,
+    gradeClass: saved?.gradeClass ?? source1GradeClass,
     familyStatus: saved?.familyStatus ?? familyStatusAuto,
     previousPrimarySchool: saved?.previousPrimarySchool ?? primarySchoolAuto,
     schoolName: saved?.schoolName ?? (schoolProfile?.schoolName || schoolTitle || ''),
     province: saved?.province ?? (schoolProfile?.province || ''),
-    parentName: saved?.parentName ?? plan.guardianName,
-    parentPhone: saved?.parentPhone ?? plan.guardianPhone,
+    parentName: saved?.parentName ?? parentNameAuto,
+    parentPhone: saved?.parentPhone ?? parentPhoneAuto,
     homeroomTeacherName: saved?.homeroomTeacherName ?? teacherNameAuto,
     homeroomTeacherPhone: saved?.homeroomTeacherPhone ?? teacherPhoneAuto,
     academicYear: saved?.academicYear ?? (schoolProfile?.academicYear || '២០២៥–២០២៦'),
-    grade7KhmerDiag: buildDefaultGrade7KhmerDiag(saved?.grade7KhmerDiag, khmerScoreHit),
-    grade7MathDiag: buildDefaultGrade7MathDiag(saved?.grade7MathDiag, mathScoreHit),
+    grade7KhmerDiag: buildDefaultGrade7KhmerDiag(saved?.grade7KhmerDiag, s3Grade7Diag),
+    grade7MathDiag: buildDefaultGrade7MathDiag(saved?.grade7MathDiag, s3Grade7Diag),
     rows,
   };
 }
@@ -801,37 +1314,45 @@ function buildSingleStudentPageHtml(form: StudentPlanFormState): string {
       </tbody>
     </table>
 
-    <div class="date-row">
-      <span>ថ្ងៃ .................. ខែ .................. ឆ្នាំ .................. ព.ស ២៥៦...</span>
-      <span>.................. ថ្ងៃទី ........ ខែ .................. ឆ្នាំ ២០២...</span>
-    </div>
+    <div class="admin-footer">
+      <div class="buddhist-date-row">
+        <div></div>
+        <div></div>
+        <div></div>
+        <div class="date-line">ថ្ងៃ<span class="sp-lg"></span>ខែ<span class="sp-md"></span>ឆ្នាំ<span class="sp-lg"></span>ព.ស ២៥...</div>
+      </div>
 
-    <div class="sig-grid">
-      <div class="sig-box">
-        <div class="sig-title">បានឃើញ និងឯកភាព</div>
-        <div class="sig-sub">គ្រូទទួលបន្ទុកថ្នាក់</div>
-        <div class="sig-space"></div>
+      <div class="sig-grid">
+        <div class="sig-box">
+          <div>បានឃើញ និងឯកភាព</div>
+          <div>គ្រូទទួលបន្ទុកថ្នាក់</div>
+          <div class="sig-space"></div>
+        </div>
+        <div class="sig-box">
+          <div>ហត្ថលេខាឬ</div>
+          <div>ស្នាមមេដៃមាតាបិតា</div>
+          <div>ឬអ្នកអាណាព្យាបាលសិស្ស</div>
+          <div>ដើមឆ្នាំ</div>
+          <div class="sig-space-sm"></div>
+        </div>
+        <div class="sig-box">
+          <div>ហត្ថលេខាឬ</div>
+          <div>ស្នាមមេដៃមាតាបិតា</div>
+          <div>ឬអ្នកអាណាព្យាបាលសិស្ស</div>
+          <div>ចុងឆ្នាំ</div>
+          <div class="sig-space-sm"></div>
+        </div>
+        <div class="sig-box">
+          <div class="date-line">................... ថ្ងៃទី<span class="sp-sm"></span>ខែ<span class="sp-sm"></span>ឆ្នាំ២០...</div>
+          <div>ហត្ថលេខា / ឈ្មោះសិស្ស</div>
+          <div class="sig-space"></div>
+        </div>
       </div>
-      <div class="sig-box">
-        <div class="sig-title">ហត្ថលេខា ឬស្នាមមេដៃមាតាបិតា</div>
-        <div class="sig-sub">ឬអ្នកអាណាព្យាបាលសិស្ស (ដើមឆ្នាំ)</div>
-        <div class="sig-space"></div>
-      </div>
-      <div class="sig-box">
-        <div class="sig-title">ហត្ថលេខា ឬស្នាមមេដៃមាតាបិតា</div>
-        <div class="sig-sub">ឬអ្នកអាណាព្យាបាលសិស្ស (ចុងឆ្នាំ)</div>
-        <div class="sig-space"></div>
-      </div>
-      <div class="sig-box">
-        <div class="sig-title">ហត្ថលេខា / ឈ្មោះសិស្ស</div>
-        <div class="sig-sub">${escapeHtml(form.studentName || '')}</div>
-        <div class="sig-space"></div>
-      </div>
-    </div>
 
-    <div class="chair-sig">
-      <div>បានឃើញ និងឯកភាព</div>
-      <div><strong>ប្រធាន គ.គ.ថ.</strong></div>
+      <div class="chair-sig">
+        <div>បានឃើញ និងឯកភាព</div>
+        <div>ប្រធានគគថ</div>
+      </div>
     </div>`;
 
   // Grade 7 official form spans Pages 25–26 (Profile + Khmer/Math Diagnostic Tables) + Page 27 (10 Subjects + Signatures)
@@ -972,6 +1493,9 @@ export function exportOfficialStudentPlanPdf(forms: StudentPlanFormState[]): voi
       font-size: 8.5px;
       word-break: break-word;
     }
+    .plan-table tbody td {
+      height: 22px;
+    }
     .plan-table th {
       background: #e2e8f0;
       font-weight: 700;
@@ -994,34 +1518,33 @@ export function exportOfficialStudentPlanPdf(forms: StudentPlanFormState[]): voi
       background: #f8fafc;
     }
     .plan-table td.cell-plan {
-      color: #1e40af;
-      background: #f8fbff;
+      background: #ffffff;
     }
     .plan-table td.end-plan {
-      font-weight: 700;
-      color: #047857;
-      background: #ecfdf5;
+      background: #ffffff;
     }
-    .date-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 9px;
-      margin: 6px 0 4px;
+    .admin-footer {
+      margin-top: 6px;
+      font-size: 9.5px;
+      line-height: 1.55;
+      color: #0f172a;
     }
+    .buddhist-date-row,
     .sig-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
+      grid-template-columns: 1fr 1fr 1fr 1.35fr;
+      gap: 8px;
       text-align: center;
-      font-size: 9px;
     }
-    .sig-title { font-weight: 700; }
-    .sig-sub { color: #334155; font-size: 8.5px; }
-    .sig-space { height: 28px; }
+    .date-line { white-space: nowrap; }
+    .sp-lg { display: inline-block; width: 34px; }
+    .sp-md { display: inline-block; width: 22px; }
+    .sp-sm { display: inline-block; width: 16px; }
+    .sig-space { height: 34px; }
+    .sig-space-sm { height: 22px; }
     .chair-sig {
       text-align: center;
-      font-size: 9px;
-      margin-top: 2px;
+      margin-top: 4px;
     }
   </style>
 </head>
@@ -1252,9 +1775,56 @@ export function exportOfficialStudentPlanExcel(forms: StudentPlanFormState[]): v
     });
 
     aoa.push([]);
-    pushFullRow(
-      'បានឃើញ និងឯកភាព (គ្រូទទួលបន្ទុកថ្នាក់)    |    ហត្ថលេខាមាតាបិតា (ដើមឆ្នាំ)    |    ហត្ថលេខាមាតាបិតា (ចុងឆ្នាំ)    |    ហត្ថលេខា/ឈ្មោះសិស្ស    |    ប្រធាន គ.គ.ថ.'
-    );
+    const dateRowIdx = aoa.length;
+    const dateRow: string[] = Array(totalCols).fill('');
+    dateRow[16] = 'ថ្ងៃ            ខែ         ឆ្នាំ            ព.ស ២៥...';
+    aoa.push(dateRow);
+    merges.push({ s: { r: dateRowIdx, c: 16 }, e: { r: dateRowIdx, c: totalCols - 1 } });
+
+    const sigRow1Idx = aoa.length;
+    const sigRow1: string[] = Array(totalCols).fill('');
+    sigRow1[0] = 'បានឃើញ និងឯកភាព';
+    sigRow1[5] = 'ហត្ថលេខាឬ';
+    sigRow1[11] = 'ហត្ថលេខាឬ';
+    sigRow1[16] = '................... ថ្ងៃទី      ខែ      ឆ្នាំ២០...';
+    aoa.push(sigRow1);
+    merges.push({ s: { r: sigRow1Idx, c: 0 }, e: { r: sigRow1Idx, c: 4 } });
+    merges.push({ s: { r: sigRow1Idx, c: 5 }, e: { r: sigRow1Idx, c: 10 } });
+    merges.push({ s: { r: sigRow1Idx, c: 11 }, e: { r: sigRow1Idx, c: 15 } });
+    merges.push({ s: { r: sigRow1Idx, c: 16 }, e: { r: sigRow1Idx, c: totalCols - 1 } });
+
+    const sigRow2Idx = aoa.length;
+    const sigRow2: string[] = Array(totalCols).fill('');
+    sigRow2[0] = 'គ្រូទទួលបន្ទុកថ្នាក់';
+    sigRow2[5] = 'ស្នាមមេដៃមាតាបិតា';
+    sigRow2[11] = 'ស្នាមមេដៃមាតាបិតា';
+    sigRow2[16] = 'ហត្ថលេខា / ឈ្មោះសិស្ស';
+    aoa.push(sigRow2);
+    merges.push({ s: { r: sigRow2Idx, c: 0 }, e: { r: sigRow2Idx, c: 4 } });
+    merges.push({ s: { r: sigRow2Idx, c: 5 }, e: { r: sigRow2Idx, c: 10 } });
+    merges.push({ s: { r: sigRow2Idx, c: 11 }, e: { r: sigRow2Idx, c: 15 } });
+    merges.push({ s: { r: sigRow2Idx, c: 16 }, e: { r: sigRow2Idx, c: totalCols - 1 } });
+
+    const sigRow3Idx = aoa.length;
+    const sigRow3: string[] = Array(totalCols).fill('');
+    sigRow3[5] = 'ឬអ្នកអាណាព្យាបាលសិស្ស';
+    sigRow3[11] = 'ឬអ្នកអាណាព្យាបាលសិស្ស';
+    aoa.push(sigRow3);
+    merges.push({ s: { r: sigRow3Idx, c: 5 }, e: { r: sigRow3Idx, c: 10 } });
+    merges.push({ s: { r: sigRow3Idx, c: 11 }, e: { r: sigRow3Idx, c: 15 } });
+
+    const sigRow4Idx = aoa.length;
+    const sigRow4: string[] = Array(totalCols).fill('');
+    sigRow4[5] = 'ដើមឆ្នាំ';
+    sigRow4[11] = 'ចុងឆ្នាំ';
+    aoa.push(sigRow4);
+    merges.push({ s: { r: sigRow4Idx, c: 5 }, e: { r: sigRow4Idx, c: 10 } });
+    merges.push({ s: { r: sigRow4Idx, c: 11 }, e: { r: sigRow4Idx, c: 15 } });
+
+    aoa.push([]);
+    aoa.push([]);
+    pushFullRow('បានឃើញ និងឯកភាព');
+    pushFullRow('ប្រធានគគថ');
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!merges'] = merges;

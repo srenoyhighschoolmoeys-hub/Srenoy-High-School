@@ -66,6 +66,29 @@ function isPopupCancelled(error: unknown): boolean {
   return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
 }
 
+export function formatFirebaseAuthErrorKm(error: unknown): string {
+  const code = getFirebaseErrorCode(error);
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const projectId = firebaseConfig.projectId || '';
+
+  if (code === 'auth/unauthorized-domain') {
+    return `ដែន (Domain) «${host || 'នេះ'}» មិនទាន់ត្រូវបានអនុញ្ញាតក្នុង Firebase Authentication ទេ។ សូមចូល Firebase Console (${projectId}) → Authentication → Settings → Authorized domains → បន្ថែម «${host}» រួចសាកល្បងចូលម្តងទៀត។`;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'កម្មវិធីរុករកបានរារាំងផ្ទាំង Pop-up ចូលគណនី Google។ សូមអនុញ្ញាត Pop-up រួចព្យាយាមម្តងទៀត។';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'មិនអាចភ្ជាប់អ៊ីនធឺណិតទៅកាន់ Google/Firebase បានទេ។ សូមពិនិត្យការភ្ជាប់អ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'ការចូលដោយគណនី Google មិនទាន់ត្រូវបានបើកក្នុង Firebase Authentication ទេ។';
+  }
+  if (error instanceof Error && error.message) {
+    return code ? `${error.message} (${code})` : error.message;
+  }
+  return 'ការចូលគណនីត្រូវបានបោះបង់ ឬមានបញ្ហា។ សូមអនុញ្ញាតផ្ទាំង Pop-up រួចព្យាយាមម្តងទៀត។';
+}
+
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
   try {
     isSigningIn = true;
@@ -81,10 +104,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     if (isPopupCancelled(error)) {
       return null;
     }
-    if (getFirebaseErrorCode(error) === 'auth/popup-blocked') {
-      throw new Error('កម្មវិធីរុករកបានរារាំងផ្ទាំង Pop-up ចូលគណនី Google។ សូមអនុញ្ញាត Pop-up រួចព្យាយាមម្តងទៀត។');
-    }
-    throw error;
+    throw new Error(formatFirebaseAuthErrorKm(error));
   } finally {
     isSigningIn = false;
   }
@@ -112,10 +132,7 @@ export const reauthorizeGoogleSheets = async (): Promise<{
     if (isPopupCancelled(error)) {
       return null;
     }
-    if (getFirebaseErrorCode(error) === 'auth/popup-blocked') {
-      throw new Error('កម្មវិធីរុករកបានរារាំងផ្ទាំង Pop-up ផ្តល់សិទ្ធិ Google។ សូមអនុញ្ញាត Pop-up រួចព្យាយាមម្តងទៀត។');
-    }
-    throw error;
+    throw new Error(formatFirebaseAuthErrorKm(error));
   } finally {
     isSigningIn = false;
   }

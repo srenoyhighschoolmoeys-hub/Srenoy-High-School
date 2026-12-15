@@ -54,10 +54,21 @@ import {
 } from '../services/studentPlanGenerator';
 import {
   DEFAULT_SOURCE3_SHEET_ID,
+  HomeroomTeacherInfo,
+  detectGradeAndRoomColumns,
+  detectSplitNameColumns,
+  formatGradeRoomClass,
   loadDualSourceConfig as loadDualConfig,
+  parseHomeroomTeachersFromRawRows,
   parseSource1RawToMasterStudents,
+  pickCandidateHomeroomTabs,
   saveDualSourceConfig as saveDualConfig,
 } from '../services/source1MasterStudents';
+import {
+  ParsedSource3Tab,
+  mergeSource3TabsIntoLookup,
+  parseSource3TabSmart,
+} from '../services/source3Grade7Parser';
 import { ExcelPdfToolbar } from './ExcelPdfToolbar';
 import { StudentPlanBuilder } from './StudentPlanBuilder';
 
@@ -78,6 +89,8 @@ interface SheetDataImporterViewProps {
   existingStudents: StudentRecord[];
   existingP2Rows?: BookEntryRow[];
   initialTab?: ImporterTabMode;
+  hideSourceOverview?: boolean;
+  onNavigateToSheetImport?: () => void;
   hasStudentsTab: boolean;
   availableTabs: Array<{ title: string }>;
   onSource1MasterSynced?: (students: StudentRecord[], summary: Source1MasterSummary) => void;
@@ -208,7 +221,7 @@ const STUDENT_FIELDS: Array<{
     key: 'fullName',
     labelKm: 'គោត្តនាម-នាមសិស្ស',
     required: true,
-    hints: ['គោត្តនាម', 'ឈ្មោះសិស្ស', 'ឈ្មោះ', 'name', 'student'],
+    hints: ['គោត្តនាម', 'ឈ្មោះសិស្ស', 'ឈ្មោះ', 'នាមត្រកូល', 'នាមខ្លួន', 'name', 'student'],
   },
   { key: 'gender', labelKm: 'ភេទ (ប្រុស/ស្រី)', hints: ['ភេទ', 'sex', 'gender'] },
   { key: 'dob', labelKm: 'ថ្ងៃខែឆ្នាំកំណើត', hints: ['កំណើត', 'ថ្ងៃខែ', 'dob', 'birth'] },
@@ -671,6 +684,8 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
   existingStudents,
   existingP2Rows = [],
   initialTab,
+  hideSourceOverview = false,
+  onNavigateToSheetImport,
   hasStudentsTab,
   availableTabs,
   onSource1MasterSynced,
@@ -686,8 +701,14 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
   const [isAutoSyncing, setIsAutoSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const hasAutoSyncedRef = useRef(false);
+  const pendingTabRef = useRef<ImporterTabMode | null>(null);
 
   useEffect(() => {
+    if (pendingTabRef.current) {
+      setActiveTab(pendingTabRef.current);
+      pendingTabRef.current = null;
+      return;
+    }
     if (initialTab) {
       setActiveTab(initialTab);
     }
@@ -723,6 +744,11 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
   );
   const [stuDefaultGrade, setStuDefaultGrade] = useState(initialSaved.studentDefaultGrade || '');
   const [stuSkipDuplicates, setStuSkipDuplicates] = useState(true);
+  const [homeroomTab, setHomeroomTab] = useState(initialSaved.homeroomTeacherTab || '');
+  const [homeroomTeachersByClass, setHomeroomTeachersByClass] = useState<
+    Record<string, HomeroomTeacherInfo>
+  >({});
+  const [homeroomLoading, setHomeroomLoading] = useState(false);
 
   // ==================== SOURCE 2: STUDENT SCORES SHEET ====================
   const [scSheetInput, setScSheetInput] = useState(initialSaved.scoreSheetId || '');
@@ -774,6 +800,7 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
   const [bkResolvedRange, setBkResolvedRange] = useState('');
   const [bkFirstHeader, setBkFirstHeader] = useState(initialSaved.source3FirstRowHeader ?? true);
   const [bkRawRows, setBkRawRows] = useState<string[][]>([]);
+  const [s3AllParsedTabs, setS3AllParsedTabs] = useState<ParsedSource3Tab[]>([]);
   const [bkTabsLoading, setBkTabsLoading] = useState(false);
   const [bkLoading, setBkLoading] = useState(false);
   const [bkError, setBkError] = useState<DiagnosedSheetsError | null>(null);
@@ -848,6 +875,44 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
             studentRange: rangeToUse,
             studentFirstRowHeader: stuFirstHeader,
           });
+
+          // Automatically scan another tab in Source 1 for Homeroom Teachers (គ្រូបន្ទុកថ្នាក់)
+          const preferredHrTab = (homeroomTab || saved.homeroomTeacherTab || '').trim();
+          const candidateHrTabs = pickCandidateHomeroomTabs(meta.tabs, tabToUse, preferredHrTab);
+          if (candidateHrTabs.length > 0) {
+            setHomeroomLoading(true);
+            try {
+              let bestMap: Record<string, HomeroomTeacherInfo> = {};
+              let chosenTab = preferredHrTab || candidateHrTabs[0];
+              for (const candTab of candidateHrTabs) {
+                try {
+                  const hrRes = await readSheetRange(tok, s1Id, candTab);
+                  const parsedMap = parseHomeroomTeachersFromRawRows(hrRes.values);
+                  if (Object.keys(parsedMap).length > Object.keys(bestMap).length) {
+                    bestMap = parsedMap;
+                    chosenTab = candTab;
+                  }
+                  if (preferredHrTab && candTab === preferredHrTab) {
+                    bestMap = parsedMap;
+                    chosenTab = candTab;
+                    break;
+                  }
+                  if (Object.keys(bestMap).length >= 3) break;
+                } catch {
+                  // try next candidate tab
+                }
+              }
+              setHomeroomTeachersByClass(bestMap);
+              if (chosenTab) {
+                setHomeroomTab(chosenTab);
+                if (Object.keys(bestMap).length > 0) {
+                  saveDualConfig({ homeroomTeacherTab: chosenTab });
+                }
+              }
+            } finally {
+              setHomeroomLoading(false);
+            }
+          }
         } catch (err) {
           setStuError(diagnoseSheetsError(err, userEmail, s1Id));
         } finally {
@@ -941,6 +1006,31 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
             source3Range: rangeToUse,
             source3FirstRowHeader: bkFirstHeader,
           });
+
+          // Read ALL tabs in Source 3 (up to 8 tabs) so separate Khmer & Math tabs or multi-class tabs all join by អត្តលេខ
+          const primaryParsed = parseSource3TabSmart(res.values, tabToUse);
+          const otherS3Tabs = meta.tabs
+            .map((t) => t.title)
+            .filter((t) => t && t !== tabToUse)
+            .slice(0, 7);
+          if (otherS3Tabs.length > 0) {
+            const extraResults = await Promise.all(
+              otherS3Tabs.map(async (extraTabTitle) => {
+                try {
+                  const extraRes = await readSheetRange(tok, s3Id, extraTabTitle);
+                  return parseSource3TabSmart(extraRes.values, extraTabTitle);
+                } catch {
+                  return null;
+                }
+              })
+            );
+            setS3AllParsedTabs([
+              primaryParsed,
+              ...extraResults.filter((x): x is ParsedSource3Tab => x !== null),
+            ]);
+          } else {
+            setS3AllParsedTabs([primaryParsed]);
+          }
         } catch (err) {
           setBkError(diagnoseSheetsError(err, userEmail, s3Id));
         } finally {
@@ -976,8 +1066,40 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
       stuRange,
       stuSheetInput,
       stuTab,
+      homeroomTab,
       userEmail,
     ]
+  );
+
+  // Manual 1-click selection of the Homeroom Teacher tab inside Source 1
+  const handleSelectHomeroomTab = useCallback(
+    async (nextTab: string) => {
+      setHomeroomTab(nextTab);
+      saveDualConfig({ homeroomTeacherTab: nextTab });
+      if (!nextTab) {
+        setHomeroomTeachersByClass({});
+        return;
+      }
+      const s1Id = extractSpreadsheetId(stuSheetInput.trim()) || currentSpreadsheet.spreadsheetId;
+      if (!s1Id) return;
+      let tok = accessToken;
+      if (!tok) {
+        const refreshed = await onReauthorizeSheets();
+        if (!refreshed) return;
+        tok = refreshed;
+      }
+      setHomeroomLoading(true);
+      try {
+        const hrRes = await readSheetRange(tok, s1Id, nextTab);
+        const parsedMap = parseHomeroomTeachersFromRawRows(hrRes.values);
+        setHomeroomTeachersByClass(parsedMap);
+      } catch (err) {
+        onApiError(err, `មិនអាចអានសន្លឹកគ្រូបន្ទុកថ្នាក់ «${nextTab}» បានទេ។`);
+      } finally {
+        setHomeroomLoading(false);
+      }
+    },
+    [accessToken, currentSpreadsheet.spreadsheetId, onApiError, onReauthorizeSheets, stuSheetInput]
   );
 
   // Automatically fetch Source 1 & Source 2 immediately on mount!
@@ -1121,7 +1243,7 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
       saveDualConfig({
         studentSheetId: id,
         studentTab: tabToUse,
-        studentRange: rangeToUse || 'A1:Z2000',
+        studentRange: rangeToUse,
         studentFirstRowHeader: stuFirstHeader,
       });
       if (!tabToUse) {
@@ -1259,6 +1381,7 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
         : meta.tabs[0]?.title || '';
       setBkTab(nextTab);
       setBkRawRows([]);
+      setS3AllParsedTabs([]);
       setBkResolvedRange('');
       saveDualConfig({ source3SheetId: id, source3Tab: nextTab });
     } catch (err) {
@@ -1291,7 +1414,9 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
     const tok = tokenOverride || accessToken;
     try {
       let meta = bkMeta;
+      let sheetChanged = false;
       if (!meta || meta.spreadsheetId !== id) {
+        sheetChanged = true;
         meta = await getSpreadsheetMetadata(tok, id);
         setBkMeta(meta);
       }
@@ -1316,6 +1441,12 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
       const res = await readSheetRange(tok, id, tabToUse, rangeToUse || undefined);
       setBkResolvedRange(res.resolvedRange);
       setBkRawRows(res.values);
+      const parsedTab = parseSource3TabSmart(res.values, tabToUse);
+      setS3AllParsedTabs((prev) =>
+        sheetChanged
+          ? [parsedTab]
+          : [parsedTab, ...prev.filter((t) => t.tabTitle !== tabToUse)]
+      );
       if (res.values.length === 0) {
         setBkError(
           makeSimpleError(
@@ -1481,25 +1612,40 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
       scMaxScore
     );
 
-    // Detect split Surname + Given Name columns in Source 2 if present
+    // Detect split Surname (នាមត្រកូល / គោត្តនាម) + Given Name (នាមខ្លួន / នាម) and Grade + Room in Source 2 if present
     const scLabels = scParsed.columns.map((c) => c.label);
-    const scSurnameIdx = scLabels.findIndex((l) => l.includes('គោត្តនាម') && !l.includes('នាម'));
-    const scGivenNameIdx = scLabels.findIndex(
-      (l) => (l === 'នាម' || l.startsWith('នាម ')) && !l.includes('គោត្តនាម')
-    );
+    const { surnameColIdx: scSurnameIdx, givenNameColIdx: scGivenNameIdx } =
+      detectSplitNameColumns(scLabels);
+    const { gradeColIdx: scGradeIdx, roomColIdx: scRoomIdx } =
+      detectGradeAndRoomColumns(scLabels);
 
     const records: JoinedStudentScoreRecord[] = [];
     const tallSubjectSet = new Set<string>();
 
+    // Always prefer an explicit អត្តលេខ column (e.g. [B] អត្តលេខ) in Source 2
+    const explicitScIdColIdx = scLabels.findIndex((l) => {
+      const low = l.trim().toLowerCase();
+      return low.includes('អត្តលេខ') || low.includes('student id') || low.includes('student_id');
+    });
+    const autoScIdColIdx =
+      explicitScIdColIdx >= 0
+        ? explicitScIdColIdx
+        : scColMap.studentId === '' || scColMap.studentId === undefined
+        ? detect4DigitIdColumnIndex(scParsed.columns, scParsed.dataRows)
+        : Number(scColMap.studentId);
+
     // Preserve EVERY single non-empty row from Source 2 (1:1 row parity, zero silent drops)
     scParsed.dataRows.forEach(({ cells, sheetRowNum }) => {
-      const rawId = getCell(cells, 'studentId');
+      const rawId =
+        (explicitScIdColIdx >= 0 ? (cells[explicitScIdColIdx] || '').trim() : '') ||
+        getCell(cells, 'studentId') ||
+        (autoScIdColIdx >= 0 ? (cells[autoScIdColIdx] || '').trim() : '');
       const id4 = normalize4DigitStudentId(rawId);
       let rawName = getCell(cells, 'studentName');
       if (scSurnameIdx >= 0 && scGivenNameIdx >= 0) {
         const sn = (cells[scSurnameIdx] || '').trim();
         const gn = (cells[scGivenNameIdx] || '').trim();
-        if (sn || gn) rawName = `${sn} ${gn}`.trim();
+        if (sn || gn) rawName = [sn, gn].filter(Boolean).join(' ').trim();
       }
       if (!rawName && !rawId) {
         const fallbackText = cells.find((c) => {
@@ -1511,14 +1657,19 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
 
       const byId4Hit = id4 ? studentJoinLookup.byId4.get(id4) : undefined;
       const byIdHit = !byId4Hit && rawId ? studentJoinLookup.byId.get(rawId.toLowerCase()) : undefined;
-      const byNameHit = !byId4Hit && !byIdHit && rawName ? studentJoinLookup.byName.get(rawName.toLowerCase()) : undefined;
+      // Only fall back to name if this Source 2 row has NO Student ID (អត្តលេខ)
+      const byNameHit =
+        !id4 && !rawId && rawName ? studentJoinLookup.byName.get(rawName.toLowerCase()) : undefined;
       const matched = byId4Hit || byIdHit || byNameHit;
 
       const studentName = matched?.fullName || rawName || `ជួរទី ${sheetRowNum}`;
-      const studentId = id4 || rawId || matched?.studentId || '';
+      const studentId = matched?.studentId || rawId || id4 || '';
+      const rawScGrade = scGradeIdx >= 0 ? (cells[scGradeIdx] || '').trim() : getCell(cells, 'gradeClass');
+      const rawScRoom = scRoomIdx >= 0 ? (cells[scRoomIdx] || '').trim() : '';
+      const formattedScClass = formatGradeRoomClass(rawScGrade, rawScRoom);
       const gradeClass =
-        getCell(cells, 'gradeClass') ||
         matched?.gradeClass ||
+        formattedScClass ||
         scDefaultClass.trim() ||
         'មិនបញ្ជាក់ថ្នាក់';
       const subject = getCell(cells, 'subject') || scSubjectDefault;
@@ -1685,14 +1836,34 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
     ]
   );
 
-  // Auto-generated Student Plan Drafts (Appendix 1.1) joining Source 1 + Source 2 + Source 3 by 4-digit ID
+  // Unified Source 3 multi-tab lookup (merges ALL Source 3 tabs including separate Khmer & Math tabs + multi-row headers)
+  const mergedSource3ById4 = useMemo(() => {
+    const tabsToMerge: ParsedSource3Tab[] =
+      s3AllParsedTabs.length > 0
+        ? s3AllParsedTabs
+        : bkRawRows.length > 0
+        ? [parseSource3TabSmart(bkRawRows, bkTab || 'Source3')]
+        : [];
+    const smartMap = mergeSource3TabsIntoLookup(tabsToMerge);
+    if (smartMap.size > 0) {
+      // Also preserve any entries from triSourceJoin.source3ById4 that smartMap didn't cover
+      triSourceJoin.source3ById4.forEach((entry, key) => {
+        if (!smartMap.has(key)) smartMap.set(key, entry);
+      });
+      return smartMap;
+    }
+    return triSourceJoin.source3ById4;
+  }, [s3AllParsedTabs, bkRawRows, bkTab, triSourceJoin.source3ById4]);
+
+  // Auto-generated Student Plan Drafts (Appendix 1.1) joining Source 1 + Source 2 + Source 3 + Homeroom Teachers
   const studentPlanDrafts = useMemo(
     () =>
       buildStudentPlanDrafts({
         source1Students: pulledStudentsList.allParsed,
         existingStudents,
         joinedScoreRecords: joinedScoresAnalysis.records,
-        source3ById4: triSourceJoin.source3ById4,
+        source3ById4: mergedSource3ById4,
+        homeroomTeachersByClass,
         existingP2Rows,
         defaultSubject: scSubjectDefault,
         maxScore: scMaxScore,
@@ -1701,7 +1872,8 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
       pulledStudentsList.allParsed,
       existingStudents,
       joinedScoresAnalysis.records,
-      triSourceJoin.source3ById4,
+      mergedSource3ById4,
+      homeroomTeachersByClass,
       existingP2Rows,
       scSubjectDefault,
       scMaxScore,
@@ -1738,7 +1910,8 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Dual-Source Overview & Mode Switcher */}
+      {/* Top Dual-Source Overview & Mode Switcher (shown in «ទាញសិស្ស & ពិន្ទុពី Sheet», hidden in «ផែនការសិស្ស (១.១)») */}
+      {!hideSourceOverview && (
       <div className="no-print surface-card rounded-2xl p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -1924,6 +2097,7 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* =================================================================== */}
       {/* TAB 0: AUTOMATIC STUDENT PLAN BUILDER (SOURCE 1 + 2 + 3 → ១.១)      */}
@@ -1969,10 +2143,23 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
           }}
           source2ExactColumns={scParsed.columns}
           source2ExactRows={scParsed.dataRows}
+          source1Tabs={(stuMeta?.tabs || currentSpreadsheet.tabs).map((t) => t.title)}
+          selectedHomeroomTab={homeroomTab}
+          homeroomMatchedClassCount={Object.keys(homeroomTeachersByClass).length}
+          isLoadingHomeroom={homeroomLoading}
+          onSelectHomeroomTab={handleSelectHomeroomTab}
           currentSpreadsheet={currentSpreadsheet}
           onAutoSyncBoth={(overrideScoreId) => autoSyncBothSources(overrideScoreId)}
           onScoreSheetInputChange={setScSheetInput}
-          onOpenSourceTab={(tab) => setActiveTab(tab)}
+          onOpenSourceTab={(tab) => {
+            if (hideSourceOverview) {
+              pendingTabRef.current = tab;
+              setActiveTab(tab);
+              onNavigateToSheetImport?.();
+              return;
+            }
+            setActiveTab(tab);
+          }}
           onSavePlansToP2={onImportBookEntries}
           onInitializeMissingTabs={onInitializeMissingTabs}
         />

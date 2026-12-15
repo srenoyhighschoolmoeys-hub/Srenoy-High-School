@@ -67,6 +67,7 @@ interface GovernanceBooksViewProps {
   onInitializeMissingTabs: () => void;
   requestedSection?: BookSectionTab;
   requestedSectionNonce?: number;
+  renderStudentPlanSheet?: () => React.ReactNode;
 }
 
 function detectEducationLevelFromClass(gradeClass: string): string {
@@ -100,6 +101,7 @@ export const GovernanceBooksView: React.FC<GovernanceBooksViewProps> = ({
   onInitializeMissingTabs,
   requestedSection,
   requestedSectionNonce,
+  renderStudentPlanSheet,
 }) => {
   const roleBooks = useMemo(
     () => books.filter((b) => b.role === role).sort((a, b) => a.order - b.order),
@@ -547,6 +549,7 @@ export const GovernanceBooksView: React.FC<GovernanceBooksViewProps> = ({
               onSelectAppendix={(id) => setSelectedAppendixId(id)}
               onAddEntry={onAddEntry}
               onOpenPart3={() => setActiveSection('part3')}
+              renderStudentPlanSheet={renderStudentPlanSheet}
             />
           </div>
         )}

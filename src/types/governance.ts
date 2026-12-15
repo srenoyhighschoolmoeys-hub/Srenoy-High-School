@@ -162,6 +162,8 @@ export type ActiveView =
   | 'students'
   | 'student-plans'
   | 'attendance'
+  | 'principal-tables'
+  | 'teacher-tables'
   | 'principal-books'
   | 'teacher-books'
   | 'appendices'

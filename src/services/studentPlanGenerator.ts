@@ -43,6 +43,8 @@ export interface StudentPlanDraft {
   gradeClass: string;
   guardianName: string;
   guardianPhone: string;
+  homeroomTeacherName?: string;
+  homeroomTeacherPhone?: string;
   baselineScore: string;
   baselineGrade: MoeysGradeLetter;
   baselineLabel: string;
@@ -54,8 +56,11 @@ export interface StudentPlanDraft {
   completionStatus: string;
   hasScoreData: boolean;
   matchedProfile: boolean;
+  source1Cells?: Record<string, string>;
+  source2Cells?: Record<string, string>;
   matchedSource3: boolean;
   source3Cells?: Record<string, string>;
+  source3Rows?: Array<Record<string, string>>;
   source3Summary?: string;
   alreadySavedInP2: boolean;
   subjectScores: SubjectScoreItem[];
@@ -81,9 +86,16 @@ export interface TriSourceJoinedRecord {
   source3Summary: string;
 }
 
+export interface Source3JoinedEntry {
+  cells: Record<string, string>;
+  allRows: Array<Record<string, string>>;
+  summary: string;
+  rowNum: number;
+}
+
 export interface TriSourceJoinResult {
   records: TriSourceJoinedRecord[];
-  source3ById4: Map<string, { cells: Record<string, string>; summary: string; rowNum: number }>;
+  source3ById4: Map<string, Source3JoinedEntry>;
   counts: {
     total: number;
     all3: number;
@@ -172,30 +184,33 @@ export function normalizeKhmerDigitsStr(val: string): string {
 }
 
 /**
- * Normalizes any student ID representation into a canonical 4-digit numeric code ("0001"–"9999").
- * Handles Khmer digits ("០០៤២" -> "0042"), unpadded sheet numbers ("42" -> "0042"),
- * prefixed IDs ("ST-0042", "S1-0125", "2026-0412" -> "0042"/"0125"/"0412"),
- * and longer numeric codes (takes last 4 digits). Returns "" if no valid digit sequence exists.
+ * Normalizes any student ID representation into a canonical numeric match key.
+ * - "02247" and "2247" both normalize to "2247" (leading zero stripped then padded to >=4 digits)
+ * - "0042", "00042", "42" all normalize to "0042"
+ * - "12247" (5 significant digits) stays "12247" so it never collides with "02247" ("2247")
+ * - Prefixed IDs ("ST-02247", "2026-0142") extract the last digit group and apply the same rule.
  */
 export function normalize4DigitStudentId(raw: string): string {
   const cleaned = normalizeKhmerDigitsStr(raw || '').trim();
   if (!cleaned) return '';
 
-  // Pure numeric value (e.g., "42", "0042", "1234", "20260042")
+  const normalizeDigits = (digits: string): string => {
+    const stripped = digits.replace(/^0+/, '') || '0';
+    if (stripped.length <= 4) return stripped.padStart(4, '0');
+    if (stripped.length <= 6) return stripped;
+    return stripped.slice(-4);
+  };
+
+  // Pure numeric value (e.g., "42", "0042", "02247", "2247", "12247")
   if (/^\d+$/.test(cleaned)) {
-    if (cleaned.length <= 4) return cleaned.padStart(4, '0');
-    return cleaned.slice(-4);
+    return normalizeDigits(cleaned);
   }
 
-  // Look for explicit 4-digit group first (preferring the last one in case of year prefix like "2026-0142")
+  // Extract digit groups (preferring the last one in case of year/code prefix like "2026-02247")
   const digitGroups = cleaned.match(/\d+/g);
   if (!digitGroups || digitGroups.length === 0) return '';
 
-  const lastGroup = digitGroups[digitGroups.length - 1];
-  if (lastGroup.length <= 4) {
-    return lastGroup.padStart(4, '0');
-  }
-  return lastGroup.slice(-4);
+  return normalizeDigits(digitGroups[digitGroups.length - 1]);
 }
 
 /**
@@ -254,10 +269,10 @@ export function detect4DigitIdColumnIndex(
       const raw = normalizeKhmerDigitsStr((r.cells[col.index] || '').trim());
       if (!raw) return;
       nonEmpty += 1;
-      if (/^\d{4}$/.test(raw) || /^[a-zA-Z]+[-_\s]?\d{4}$/.test(raw)) {
+      if (/^\d{4,6}$/.test(raw) || /^[a-zA-Z]+[-_\s]?\d{4,6}$/.test(raw)) {
         exact4DigitCount += 1;
         uniqueIds.add(normalize4DigitStudentId(raw));
-      } else if (/^\d{1,4}$/.test(raw)) {
+      } else if (/^\d{1,3}$/.test(raw)) {
         shortNumericCount += 1;
         uniqueIds.add(raw.padStart(4, '0'));
       } else if (/^\d{8,}$/.test(raw.replace(/[\s-]/g, ''))) {
@@ -384,7 +399,7 @@ export function joinAllThreeSourcesBy4DigitId(params: {
       guessName: string;
     }
   >();
-  const source3ById4 = new Map<string, { cells: Record<string, string>; summary: string; rowNum: number }>();
+  const source3ById4 = new Map<string, Source3JoinedEntry>();
 
   const s3NameColIdx = source3Columns.findIndex((c) => {
     const l = c.label.toLowerCase();
@@ -407,13 +422,49 @@ export function joinAllThreeSourcesBy4DigitId(params: {
 
     const summary = summaryParts.join(' · ');
     const guessName = s3NameColIdx >= 0 ? (row.cells[s3NameColIdx] || '').trim() : '';
-    const key = id4 ? `id4:${id4}` : `s3-row:${idx}:${row.sheetRowNum}`;
+    const key = id4 ? `id4:${id4}` : rawId ? `id:${rawId.toLowerCase()}` : `s3-row:${idx}:${row.sheetRowNum}`;
 
-    if (id4 && !source3ById4.has(id4)) {
-      source3ById4.set(id4, { cells, summary, rowNum: row.sheetRowNum });
+    const mergeIntoSource3Entry = (targetMapKey: string) => {
+      const existing = source3ById4.get(targetMapKey);
+      if (!existing) {
+        source3ById4.set(targetMapKey, {
+          cells: { ...cells },
+          allRows: [{ ...cells }],
+          summary,
+          rowNum: row.sheetRowNum,
+        });
+      } else {
+        Object.entries(cells).forEach(([colLabel, val]) => {
+          if (val && !existing.cells[colLabel]) {
+            existing.cells[colLabel] = val;
+          }
+        });
+        existing.allRows.push({ ...cells });
+        if (summary && !existing.summary.includes(summary)) {
+          existing.summary = existing.summary ? `${existing.summary} | ${summary}` : summary;
+        }
+      }
+    };
+
+    if (id4) {
+      mergeIntoSource3Entry(id4);
     }
-    if (!s3Map.has(key)) {
+    if (rawId && rawId.toLowerCase() !== id4) {
+      mergeIntoSource3Entry(`raw:${rawId.toLowerCase()}`);
+    }
+
+    const existingS3 = s3Map.get(key);
+    if (!existingS3) {
       s3Map.set(key, { id4, rawId, cells, summary, rowNum: row.sheetRowNum, guessName });
+    } else {
+      Object.entries(cells).forEach(([colLabel, val]) => {
+        if (val && !existingS3.cells[colLabel]) {
+          existingS3.cells[colLabel] = val;
+        }
+      });
+      if (summary && !existingS3.summary.includes(summary)) {
+        existingS3.summary = existingS3.summary ? `${existingS3.summary} | ${summary}` : summary;
+      }
     }
   });
 
@@ -636,9 +687,24 @@ function extractMaxScoreFromHeader(label: string): number | null {
   return null;
 }
 
+function parseStandaloneMoeysGrade(raw: string): MoeysGradeLetter {
+  const cleaned = (raw || '').trim().toUpperCase().replace(/[+\-]/g, '');
+  if (
+    cleaned === 'A' ||
+    cleaned === 'B' ||
+    cleaned === 'C' ||
+    cleaned === 'D' ||
+    cleaned === 'E' ||
+    cleaned === 'F'
+  ) {
+    return cleaned;
+  }
+  return '';
+}
+
 /**
- * Scans all Source 2 rows to detect every subject column and infer each subject's max score scale
- * (e.g., 10, 20, 50, 75, 100, 125 — very common across Cambodian high school subject sheets).
+ * Scans all Source 2 rows to detect every subject column (numeric scores OR A–F letter grades)
+ * and infer each subject's max score scale (e.g., 10, 20, 50, 75, 100, 125).
  */
 export function inferSubjectColumnsFromSheet(
   columns: Array<{ index: number; label: string }>,
@@ -653,27 +719,31 @@ export function inferSubjectColumnsFromSheet(
     if (!isCandidateSubjectColumn(col.label)) continue;
 
     let numericCount = 0;
+    let gradeLetterCount = 0;
     let nonEmptyCount = 0;
     let observedMax = 0;
 
     for (const row of dataRows) {
       const raw = (row.cells[col.index] || '').trim();
-      if (!raw) continue;
+      if (!raw || raw === '-' || raw === '—') continue;
       nonEmptyCount += 1;
       const num = parseNumericScore(raw);
       if (num !== null && num >= 0 && num <= 500) {
         numericCount += 1;
         if (num > observedMax) observedMax = num;
+      } else if (parseStandaloneMoeysGrade(raw)) {
+        gradeLetterCount += 1;
       }
     }
 
-    // Must contain mostly numeric scores (at least 1 numeric cell and >= 50% numeric)
-    if (numericCount === 0 || numericCount / Math.max(1, nonEmptyCount) < 0.5) continue;
+    const validCount = numericCount + gradeLetterCount;
+    // Must contain mostly numeric scores or MoEYS A–F letter grades
+    if (validCount === 0 || validCount / Math.max(1, nonEmptyCount) < 0.4) continue;
 
     const headerHintMax = extractMaxScoreFromHeader(col.label);
     let maxScore = headerHintMax || fallbackMaxScore;
 
-    if (!headerHintMax) {
+    if (!headerHintMax && numericCount > 0) {
       if (observedMax <= 10) {
         maxScore = fallbackMaxScore <= 10 ? fallbackMaxScore : 10;
       } else if (observedMax <= 20 && fallbackMaxScore === 20) {
@@ -702,7 +772,7 @@ export function inferSubjectColumnsFromSheet(
 }
 
 /**
- * Extracts ALL per-subject scores for a single Source 2 row using the detected subject columns.
+ * Extracts ALL per-subject scores (numeric scores OR A–F letter grades) for a single Source 2 row.
  */
 export function extractSubjectScoresFromRow(
   subjectCols: Array<{ index: number; label: string; maxScore: number }>,
@@ -711,14 +781,18 @@ export function extractSubjectScoresFromRow(
   const items: SubjectScoreItem[] = [];
   for (const col of subjectCols) {
     const raw = (cells[col.index] || '').trim();
-    if (!raw) continue;
+    if (!raw || raw === '-' || raw === '—') continue;
+
     const num = parseNumericScore(raw);
-    if (num === null || num < 0) continue;
-    const pct = col.maxScore > 0 ? Math.round((num / col.maxScore) * 1000) / 10 : null;
-    const grade = pctToMoeysGrade(pct);
+    const letterOnly = num === null ? parseStandaloneMoeysGrade(raw) : '';
+    if ((num === null || num < 0) && !letterOnly) continue;
+
+    const pct =
+      num !== null && col.maxScore > 0 ? Math.round((num / col.maxScore) * 1000) / 10 : null;
+    const grade: MoeysGradeLetter = letterOnly || pctToMoeysGrade(pct);
     items.push({
       subject: col.label,
-      rawScore: raw,
+      rawScore: letterOnly || raw,
       numericScore: num,
       maxScore: col.maxScore,
       pct,
@@ -806,7 +880,8 @@ export function buildStudentPlanDrafts(params: {
   source1Students: Array<Omit<StudentRecord, 'rowNumber'>>;
   existingStudents: StudentRecord[];
   joinedScoreRecords: JoinedStudentScoreRecord[];
-  source3ById4?: Map<string, { cells: Record<string, string>; summary: string; rowNum: number }>;
+  source3ById4?: Map<string, Source3JoinedEntry>;
+  homeroomTeachersByClass?: Record<string, { teacherName: string; teacherPhone: string }>;
   existingP2Rows: BookEntryRow[];
   defaultSubject: string;
   maxScore?: number;
@@ -816,6 +891,7 @@ export function buildStudentPlanDrafts(params: {
     existingStudents,
     joinedScoreRecords,
     source3ById4,
+    homeroomTeachersByClass,
     existingP2Rows,
     defaultSubject,
     maxScore = 100,
@@ -832,13 +908,14 @@ export function buildStudentPlanDrafts(params: {
     );
   };
 
-  // Aggregate scores & ALL per-subject scores per student (primary key = 4-digit Student ID!)
+  // Aggregate scores & ALL per-subject scores per student (primary key = Student ID!)
   const scoreMap = new Map<
     string,
     {
       records: JoinedStudentScoreRecord[];
       subjectMap: Map<string, SubjectScoreItem>;
       weakSubjects: Set<string>;
+      rawCells: Record<string, string>;
     }
   >();
 
@@ -860,8 +937,18 @@ export function buildStudentPlanDrafts(params: {
       records: [],
       subjectMap: new Map<string, SubjectScoreItem>(),
       weakSubjects: new Set<string>(),
+      rawCells: {},
     };
     bucket.records.push(rec);
+
+    // Preserve ALL raw Source 2 columns ([B] អត្តលេខ .. [Z] និទ្ទេសរួម)
+    if (rec.rawCells) {
+      Object.entries(rec.rawCells).forEach(([colLabel, val]) => {
+        if (val || !(colLabel in bucket.rawCells)) {
+          bucket.rawCells[colLabel] = val;
+        }
+      });
+    }
 
     // 1. Add all wide-format subject scores from this row
     rec.subjectScores.forEach((item) => {
@@ -908,6 +995,7 @@ export function buildStudentPlanDrafts(params: {
       guardianName: string;
       guardianPhone: string;
       matchedProfile: boolean;
+      source1Cells?: Record<string, string>;
     }
   >();
 
@@ -923,6 +1011,7 @@ export function buildStudentPlanDrafts(params: {
       guardianName: s.guardianName,
       guardianPhone: s.guardianPhone,
       matchedProfile: true,
+      source1Cells: s.extraFields ? { ...s.extraFields } : undefined,
     });
   });
 
@@ -940,11 +1029,13 @@ export function buildStudentPlanDrafts(params: {
       guardianName: string;
       guardianPhone: string;
       matchedProfile: boolean;
+      source1Cells?: Record<string, string>;
     },
     scoreBucket?: {
       records: JoinedStudentScoreRecord[];
       subjectMap: Map<string, SubjectScoreItem>;
       weakSubjects: Set<string>;
+      rawCells: Record<string, string>;
     }
   ): StudentPlanDraft => {
     const subjectScores: SubjectScoreItem[] = scoreBucket
@@ -1012,7 +1103,20 @@ export function buildStudentPlanDrafts(params: {
     const { actionPlan, monthlyMilestones } = suggestActionPlan(baselineGrade, weakSubjects);
 
     const studentId4 = normalize4DigitStudentId(profile.studentId);
-    const s3Hit = studentId4 && source3ById4 ? source3ById4.get(studentId4) : undefined;
+    const rawIdKey = profile.studentId.trim() ? `raw:${profile.studentId.trim().toLowerCase()}` : '';
+    const s3Hit = source3ById4
+      ? (studentId4 ? source3ById4.get(studentId4) : undefined) ||
+        (rawIdKey ? source3ById4.get(rawIdKey) : undefined)
+      : undefined;
+
+    const normalizedClassKey = normalizeKhmerDigitsStr(profile.gradeClass || '')
+      .replace(/ថ្នាក់ទី|ថ្នាក់|បន្ទប់|[\s\-–—./]+/gi, '')
+      .trim()
+      .toUpperCase();
+    const homeroomHit = homeroomTeachersByClass
+      ? homeroomTeachersByClass[normalizedClassKey] ||
+        homeroomTeachersByClass[(profile.gradeClass || '').trim().toUpperCase()]
+      : undefined;
 
     return {
       key,
@@ -1024,6 +1128,8 @@ export function buildStudentPlanDrafts(params: {
       gradeClass: profile.gradeClass || 'មិនទាន់បញ្ជាក់',
       guardianName: profile.guardianName || '',
       guardianPhone: profile.guardianPhone || '',
+      homeroomTeacherName: homeroomHit?.teacherName || '',
+      homeroomTeacherPhone: homeroomHit?.teacherPhone || '',
       baselineScore,
       baselineGrade,
       baselineLabel: formatBaselineLabel(baselineGrade, baselineScore),
@@ -1037,8 +1143,11 @@ export function buildStudentPlanDrafts(params: {
         (scoreBucket && scoreBucket.records.length > 0) || subjectScores.length > 0
       ),
       matchedProfile: profile.matchedProfile,
+      source1Cells: profile.source1Cells,
+      source2Cells: scoreBucket ? scoreBucket.rawCells : undefined,
       matchedSource3: Boolean(s3Hit),
       source3Cells: s3Hit?.cells,
+      source3Rows: s3Hit?.allRows,
       source3Summary: s3Hit?.summary || '',
       alreadySavedInP2: isSavedInP2(profile.fullName, studentId4),
       subjectScores,
@@ -1046,8 +1155,10 @@ export function buildStudentPlanDrafts(params: {
   };
 
   unifiedStudents.forEach((stu, k) => {
+    const stuHasId = Boolean(normalize4DigitStudentId(stu.studentId) || stu.studentId.trim());
     let scoreKey = scoreMap.has(k) ? k : undefined;
-    if (!scoreKey && stu.fullName) {
+    // Strictly match by Student ID (អត្តលេខ) when student has an ID; only use name fallback if student has no ID
+    if (!scoreKey && !stuHasId && stu.fullName) {
       const nameHit = scoreByNameFallback.get(stu.fullName.trim().toLowerCase());
       if (nameHit && scoreMap.has(nameHit)) {
         scoreKey = nameHit;

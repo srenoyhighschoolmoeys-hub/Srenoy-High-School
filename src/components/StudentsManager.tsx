@@ -585,26 +585,6 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
               )}
             </div>
           </div>
-
-          {/* Exact Mirrored Columns Directory Strip */}
-          <div className="pt-3 border-t border-slate-100">
-            <p className="text-[11px] font-semibold text-slate-500 mb-2">
-              ជួរឈរទាំង {source1Master.columns.length} ដែលបានបង្កើតក្នុងប្រព័ន្ធដូចប្រភពទី ១៖
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {source1Master.columns.map((col) => (
-                <span
-                  key={col.index}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] bg-slate-50 border border-slate-200 rounded-md text-slate-700"
-                >
-                  <span className="font-mono text-[10px] font-semibold text-blue-700">
-                    {col.colLetter}
-                  </span>
-                  <span>{col.label}</span>
-                </span>
-              ))}
-            </div>
-          </div>
         </div>
       )}
 
