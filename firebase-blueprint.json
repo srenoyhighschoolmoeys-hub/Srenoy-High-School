@@ -1,0 +1,338 @@
+{
+  "entities": {
+    "SchoolUserAccount": {
+      "title": "School User Account",
+      "description": "Authenticated school management or teacher account with RBAC role and approval status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Verified lowercase Google account email."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the principal or teacher."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "principal", "teacher", "pending"],
+          "description": "Server-enforced access control role."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "pending", "suspended"],
+          "description": "Account activation status."
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["principal", "teacher"],
+          "description": "Role requested on the school login portal."
+        },
+        "assignedClass": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Homeroom class or responsibility scope."
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Teaching subject or management department."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Contact phone number."
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional pre-authorized staff invite document ID."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest login."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "requestedRole",
+        "assignedClass",
+        "subject",
+        "phone",
+        "inviteId",
+        "lastLoginAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffInvite": {
+      "title": "Staff Pre-Authorization Invite",
+      "description": "Pre-authorized teacher or principal email created by school administration.",
+      "type": "object",
+      "properties": {
+        "inviteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "SHA-256 hex digest of lowercase staff email."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Lowercase email address authorized to join."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Staff full name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["principal", "teacher"],
+          "description": "Pre-assigned school governance role."
+        },
+        "assignedClass": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Assigned homeroom class or unit."
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Teaching subject or management role."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked"],
+          "description": "Whether the invite is active or revoked."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin or principal UID who created the invite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "inviteId",
+        "email",
+        "displayName",
+        "role",
+        "assignedClass",
+        "subject",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolConfig": {
+      "title": "School Configuration",
+      "description": "Shared school header profile and primary Google Spreadsheet linkage for active staff.",
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "enum": ["primary"],
+          "description": "Singleton config document identifier."
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Official Cambodian school name."
+        },
+        "province": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Provincial Office of Education (PoEYS)."
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "District Office of Education (DoEYS)."
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Academic year label."
+        },
+        "principalName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Principal full name."
+        },
+        "smcChairName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "School Management Committee Chair full name."
+        },
+        "spreadsheetId": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Shared school Google Spreadsheet ID."
+        },
+        "spreadsheetTitle": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Shared school Google Spreadsheet title."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of admin or principal who last updated config."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial configuration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "configId",
+        "schoolName",
+        "province",
+        "district",
+        "academicYear",
+        "principalName",
+        "smcChairName",
+        "spreadsheetId",
+        "spreadsheetTitle",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoginLog": {
+      "title": "Login Audit Log",
+      "description": "Append-only authentication audit trail recording sign-in and sign-out events.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique log document ID."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated user UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Verified lowercase email."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name at event time."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "principal", "teacher", "pending"],
+          "description": "User role at event time."
+        },
+        "portalMode": {
+          "type": "string",
+          "enum": ["principal", "teacher"],
+          "description": "Selected portal role tab on login."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["login", "logout"],
+          "description": "Authentication event type."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of event."
+        }
+      },
+      "required": [
+        "logId",
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "portalMode",
+        "action",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/SchoolUserAccount" },
+      "description": "User accounts and RBAC roles; PII isolated to owner and school management."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Pre-authorized staff email invites keyed by SHA-256 hex digest of lowercase email."
+    },
+    "/schoolConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SchoolConfig" },
+      "description": "Shared school header and Google Spreadsheet config (singleton doc 'primary')."
+    },
+    "/loginLogs/{logId}": {
+      "schema": { "$ref": "#/entities/LoginLog" },
+      "description": "Append-only authentication audit log readable by owner and school management."
+    }
+  }
+}

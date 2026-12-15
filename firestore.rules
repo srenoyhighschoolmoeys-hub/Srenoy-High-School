@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Global Safety Net (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Helpers
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null &&
+             request.auth.token.email != null &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() &&
+             request.auth.token.email.lower() == 'srenoy.high.school.moeys@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isPrincipalOrAdmin() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'principal' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isActiveStaff() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'principal', 'teacher']
+      );
+    }
+
+    function hasMatchingActiveInvite(data) {
+      return data.inviteId is string &&
+             data.inviteId.size() >= 1 &&
+             data.inviteId.size() <= 64 &&
+             data.inviteId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             exists(/databases/$(database)/documents/staffInvites/$(data.inviteId)) &&
+             get(/databases/$(database)/documents/staffInvites/$(data.inviteId)).data.status == 'active' &&
+             get(/databases/$(database)/documents/staffInvites/$(data.inviteId)).data.email == request.auth.token.email.lower() &&
+             get(/databases/$(database)/documents/staffInvites/$(data.inviteId)).data.role == data.role;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // =========================================================================
+    function isValidSchoolUserAccount(data) {
+      return data.keys().hasAll([
+               'uid', 'email', 'displayName', 'role', 'status',
+               'requestedRole', 'assignedClass', 'subject', 'phone',
+               'inviteId', 'lastLoginAt', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'email', 'displayName', 'role', 'status',
+               'requestedRole', 'assignedClass', 'subject', 'phone',
+               'inviteId', 'lastLoginAt', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.uid) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['admin', 'principal', 'teacher', 'pending'] &&
+             data.status in ['active', 'pending', 'suspended'] &&
+             data.requestedRole in ['principal', 'teacher'] &&
+             data.assignedClass is string && data.assignedClass.size() <= 60 &&
+             data.subject is string && data.subject.size() <= 80 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.inviteId is string && data.inviteId.size() <= 64 &&
+             data.lastLoginAt is timestamp &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll([
+               'inviteId', 'email', 'displayName', 'role', 'assignedClass',
+               'subject', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'inviteId', 'email', 'displayName', 'role', 'assignedClass',
+               'subject', 'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.inviteId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['principal', 'teacher'] &&
+             data.assignedClass is string && data.assignedClass.size() <= 60 &&
+             data.subject is string && data.subject.size() <= 80 &&
+             data.status in ['active', 'revoked'] &&
+             isValidId(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolConfig(data) {
+      return data.keys().hasAll([
+               'configId', 'schoolName', 'province', 'district', 'academicYear',
+               'principalName', 'smcChairName', 'spreadsheetId', 'spreadsheetTitle',
+               'updatedBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'configId', 'schoolName', 'province', 'district', 'academicYear',
+               'principalName', 'smcChairName', 'spreadsheetId', 'spreadsheetTitle',
+               'updatedBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.configId == 'primary' &&
+             data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 160 &&
+             data.province is string && data.province.size() <= 100 &&
+             data.district is string && data.district.size() <= 100 &&
+             data.academicYear is string && data.academicYear.size() <= 40 &&
+             data.principalName is string && data.principalName.size() <= 120 &&
+             data.smcChairName is string && data.smcChairName.size() <= 120 &&
+             data.spreadsheetId is string && data.spreadsheetId.size() <= 160 &&
+             data.spreadsheetTitle is string && data.spreadsheetTitle.size() <= 200 &&
+             isValidId(data.updatedBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidLoginLog(data) {
+      return data.keys().hasAll([
+               'logId', 'uid', 'email', 'displayName', 'role', 'portalMode', 'action', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'logId', 'uid', 'email', 'displayName', 'role', 'portalMode', 'action', 'createdAt'
+             ]) &&
+             isValidId(data.logId) &&
+             isValidId(data.uid) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['admin', 'principal', 'teacher', 'pending'] &&
+             data.portalMode in ['principal', 'teacher'] &&
+             data.action in ['login', 'logout'] &&
+             data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId}
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        isOwner(userId) || isPrincipalOrAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        isPrincipalOrAdmin() || resource.data.uid == request.auth.uid
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidSchoolUserAccount(incoming()) &&
+        userId == request.auth.uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email.lower() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastLoginAt == request.time &&
+        (
+          (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active') ||
+          (incoming().role in ['principal', 'teacher'] && incoming().status == 'active' && hasMatchingActiveInvite(incoming())) ||
+          (incoming().role == 'pending' && incoming().status == 'pending' && incoming().inviteId == '')
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidSchoolUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Admin full role/status/profile management (cannot strip own admin role)
+          (
+            isAdmin() &&
+            (incoming().lastLoginAt == existing().lastLoginAt || incoming().lastLoginAt == request.time) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'status', 'requestedRole',
+              'assignedClass', 'subject', 'phone', 'lastLoginAt', 'updatedAt'
+            ]) &&
+            (userId != request.auth.uid || (incoming().role == 'admin' && incoming().status == 'active'))
+          ) ||
+          // Action 2: Principal manages non-admin staff roles & status
+          (
+            isPrincipalOrAdmin() &&
+            existing().role != 'admin' &&
+            incoming().role in ['principal', 'teacher', 'pending'] &&
+            incoming().lastLoginAt == existing().lastLoginAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'status', 'assignedClass', 'subject', 'phone', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Pending owner claims a matching active staff invite
+          (
+            isOwner(userId) &&
+            existing().status == 'pending' &&
+            existing().role == 'pending' &&
+            incoming().role in ['principal', 'teacher'] &&
+            incoming().status == 'active' &&
+            incoming().lastLoginAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'status', 'assignedClass', 'subject', 'inviteId', 'lastLoginAt', 'updatedAt'
+            ]) &&
+            hasMatchingActiveInvite(incoming())
+          ) ||
+          // Action 4a: Non-suspended owner records latest login timestamp
+          (
+            isOwner(userId) &&
+            existing().status != 'suspended' &&
+            incoming().lastLoginAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastLoginAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 4b: Non-suspended owner updates own non-RBAC profile fields
+          (
+            isOwner(userId) &&
+            existing().status != 'suspended' &&
+            incoming().lastLoginAt == existing().lastLoginAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'requestedRole', 'assignedClass', 'subject', 'phone', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isAdmin() &&
+        userId != request.auth.uid;
+    }
+
+    // =========================================================================
+    // Collection: /staffInvites/{inviteId}
+    // =========================================================================
+    match /staffInvites/{inviteId} {
+      allow get: if isVerifiedUser() && isValidId(inviteId) && (
+        isPrincipalOrAdmin() || resource == null || resource.data.email == request.auth.token.email.lower()
+      );
+
+      allow list: if isVerifiedUser() && (
+        isPrincipalOrAdmin() || resource.data.email == request.auth.token.email.lower()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(inviteId) &&
+        isValidStaffInvite(incoming()) &&
+        incoming().inviteId == inviteId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isPrincipalOrAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(inviteId) &&
+        isValidStaffInvite(incoming()) &&
+        incoming().inviteId == existing().inviteId &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'assignedClass', 'subject', 'status', 'updatedAt'
+        ]) &&
+        isPrincipalOrAdmin();
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(inviteId) &&
+        isPrincipalOrAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /schoolConfig/{configId}
+    // =========================================================================
+    match /schoolConfig/{configId} {
+      allow get: if isVerifiedUser() && configId == 'primary' && isActiveStaff();
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        configId == 'primary' &&
+        isValidSchoolConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isPrincipalOrAdmin();
+
+      allow update: if isVerifiedUser() &&
+        configId == 'primary' &&
+        isValidSchoolConfig(incoming()) &&
+        incoming().configId == existing().configId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'province', 'district', 'academicYear',
+          'principalName', 'smcChairName', 'spreadsheetId', 'spreadsheetTitle',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        isPrincipalOrAdmin();
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /loginLogs/{logId}
+    // =========================================================================
+    match /loginLogs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (
+        isPrincipalOrAdmin() || resource.data.uid == request.auth.uid
+      );
+
+      allow list: if isVerifiedUser() && (
+        isPrincipalOrAdmin() || resource.data.uid == request.auth.uid
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidLoginLog(incoming()) &&
+        incoming().logId == logId &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email.lower() &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

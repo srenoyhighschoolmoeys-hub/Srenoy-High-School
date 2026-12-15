@@ -1,0 +1,8 @@
+{
+  "name": "ប្រព័ន្ធអភិបាលកិច្ចសាលារៀន — School Governance Sheets",
+  "description": "ប្រព័ន្ធគ្រប់គ្រងអភិបាលកិច្ចគណៈគ្រប់គ្រង និងគ្រូបង្រៀន គ្រប់គ្រងទិន្នន័យសិស្ស សៀវភៅអភិបាលកិច្ចទាំង១២ និងរបាយការណ៍ប្រចាំថ្ងៃតាមរយៈ Google Sheets។",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
