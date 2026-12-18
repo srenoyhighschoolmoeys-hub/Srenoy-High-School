@@ -43,6 +43,105 @@ export interface HomeroomTeacherInfo {
 export const DEFAULT_SOURCE3_SHEET_ID = '1-bpvMyMzUbE8-ikXRJ5UeO0t_YJNsJDHml9zsH5AYeU';
 
 export const DUAL_CONFIG_KEY = 'sg_dual_source_config_v1';
+const MAX_CLOUD_DUAL_CONFIG_LEN = 4000;
+
+let cloudSyncListener: ((config: DualSourceSavedConfig) => void) | null = null;
+let lastCloudSyncedJson = '';
+let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function sanitizeDualSourceConfig(cfg: DualSourceSavedConfig): DualSourceSavedConfig {
+  const clean: DualSourceSavedConfig = {};
+  const strKeys: Array<keyof DualSourceSavedConfig> = [
+    'studentSheetId',
+    'studentTab',
+    'studentRange',
+    'studentDefaultGrade',
+    'homeroomTeacherTab',
+    'scoreSheetId',
+    'scoreTab',
+    'scoreRange',
+    'source3SheetId',
+    'source3Tab',
+    'source3Range',
+  ];
+  strKeys.forEach((k) => {
+    const val = cfg[k];
+    if (typeof val === 'string' && val.trim()) {
+      (clean as Record<string, unknown>)[k] = val.trim().slice(0, 240);
+    }
+  });
+  if (typeof cfg.studentFirstRowHeader === 'boolean') {
+    clean.studentFirstRowHeader = cfg.studentFirstRowHeader;
+  }
+  if (typeof cfg.scoreFirstRowHeader === 'boolean') {
+    clean.scoreFirstRowHeader = cfg.scoreFirstRowHeader;
+  }
+  if (typeof cfg.source3FirstRowHeader === 'boolean') {
+    clean.source3FirstRowHeader = cfg.source3FirstRowHeader;
+  }
+  if (cfg.studentColMap && typeof cfg.studentColMap === 'object') {
+    const cleanMap: Record<string, string> = {};
+    Object.entries(cfg.studentColMap)
+      .slice(0, 30)
+      .forEach(([k, v]) => {
+        if (typeof v === 'string' && v.trim() !== '') {
+          cleanMap[k.slice(0, 40)] = v.trim().slice(0, 20);
+        }
+      });
+    if (Object.keys(cleanMap).length > 0) {
+      clean.studentColMap = cleanMap;
+    }
+  }
+  return clean;
+}
+
+export function serializeDualSourceConfig(cfg: DualSourceSavedConfig): string {
+  const clean = sanitizeDualSourceConfig(cfg);
+  let json = JSON.stringify(clean);
+  if (json.length > MAX_CLOUD_DUAL_CONFIG_LEN && clean.studentColMap) {
+    const { studentColMap: _drop, ...withoutMap } = clean;
+    json = JSON.stringify(withoutMap);
+  }
+  return json.slice(0, MAX_CLOUD_DUAL_CONFIG_LEN);
+}
+
+export function parseDualSourceConfigJson(raw?: string | null): DualSourceSavedConfig | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as DualSourceSavedConfig;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const clean = sanitizeDualSourceConfig(parsed);
+    return Object.keys(clean).length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasConfiguredDualSources(cfg: DualSourceSavedConfig | null | undefined): boolean {
+  if (!cfg) return false;
+  return Boolean(
+    (cfg.studentSheetId && cfg.studentSheetId.trim()) ||
+      (cfg.scoreSheetId && cfg.scoreSheetId.trim()) ||
+      (cfg.homeroomTeacherTab && cfg.homeroomTeacherTab.trim()) ||
+      (cfg.source3SheetId && cfg.source3SheetId.trim())
+  );
+}
+
+export function registerDualSourceCloudSync(
+  listener: ((config: DualSourceSavedConfig) => void) | null
+): void {
+  cloudSyncListener = listener;
+  if (!listener && cloudSyncTimer) {
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = null;
+  }
+}
+
+export function markDualSourceCloudSynced(cfg: DualSourceSavedConfig): void {
+  lastCloudSyncedJson = serializeDualSourceConfig(cfg);
+}
 
 export function loadDualSourceConfig(): DualSourceSavedConfig {
   try {
@@ -54,12 +153,46 @@ export function loadDualSourceConfig(): DualSourceSavedConfig {
   }
 }
 
+/**
+ * Hydrates localStorage with the school's shared Firestore Source 1–3 config
+ * so Vercel, AI Studio, and every teacher device share the exact same data sources.
+ */
+export function hydrateDualSourceConfigFromCloud(
+  cloudCfg: DualSourceSavedConfig
+): DualSourceSavedConfig {
+  const local = sanitizeDualSourceConfig(loadDualSourceConfig());
+  const cleanCloud = sanitizeDualSourceConfig(cloudCfg);
+  const merged: DualSourceSavedConfig = {
+    ...local,
+    ...cleanCloud,
+  };
+  try {
+    localStorage.setItem(DUAL_CONFIG_KEY, JSON.stringify(merged));
+  } catch {
+    // ignore storage quota errors
+  }
+  lastCloudSyncedJson = serializeDualSourceConfig(merged);
+  return merged;
+}
+
 export function saveDualSourceConfig(patch: Partial<DualSourceSavedConfig>): DualSourceSavedConfig {
   const next = { ...loadDualSourceConfig(), ...patch };
   try {
     localStorage.setItem(DUAL_CONFIG_KEY, JSON.stringify(next));
   } catch {
     // ignore storage quota errors
+  }
+
+  if (cloudSyncListener) {
+    const cleanNext = sanitizeDualSourceConfig(next);
+    const snapshot = serializeDualSourceConfig(cleanNext);
+    if (snapshot !== lastCloudSyncedJson && hasConfiguredDualSources(cleanNext)) {
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(() => {
+        lastCloudSyncedJson = snapshot;
+        cloudSyncListener?.(cleanNext);
+      }, 900);
+    }
   }
   return next;
 }

@@ -137,7 +137,7 @@ service cloud.firestore {
              data.keys().hasOnly([
                'configId', 'schoolName', 'province', 'district', 'academicYear',
                'principalName', 'smcChairName', 'spreadsheetId', 'spreadsheetTitle',
-               'updatedBy', 'createdAt', 'updatedAt'
+               'dualSourceConfigJson', 'updatedBy', 'createdAt', 'updatedAt'
              ]) &&
              data.configId == 'primary' &&
              data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 160 &&
@@ -148,6 +148,7 @@ service cloud.firestore {
              data.smcChairName is string && data.smcChairName.size() <= 120 &&
              data.spreadsheetId is string && data.spreadsheetId.size() <= 160 &&
              data.spreadsheetTitle is string && data.spreadsheetTitle.size() <= 200 &&
+             (!('dualSourceConfigJson' in data) || (data.dualSourceConfigJson is string && data.dualSourceConfigJson.size() <= 4000)) &&
              isValidId(data.updatedBy) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
@@ -328,7 +329,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'schoolName', 'province', 'district', 'academicYear',
           'principalName', 'smcChairName', 'spreadsheetId', 'spreadsheetTitle',
-          'updatedBy', 'updatedAt'
+          'dualSourceConfigJson', 'updatedBy', 'updatedAt'
         ]) &&
         isPrincipalOrAdmin();
 

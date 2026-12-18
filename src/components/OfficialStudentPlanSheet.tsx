@@ -917,18 +917,18 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
 
           {/* Official 24-Column Subject × 10-Month Matrix (Exact Pages 27 & 29 Structure) */}
           <div className="overflow-x-auto border border-slate-400 rounded-md">
-            <table className="w-full border-collapse text-[11px] min-w-[1160px]">
+            <table className="w-full border-collapse text-[10.5px] min-w-[920px] table-fixed">
               <thead>
                 <tr className="bg-slate-100 text-slate-900 font-bold">
                   <th
                     rowSpan={3}
-                    className="border border-slate-400 px-2.5 py-2 text-left min-w-[132px] sticky left-0 z-20 bg-slate-100"
+                    className="border border-slate-400 px-2 py-1.5 text-left w-[108px] sticky left-0 z-20 bg-slate-100"
                   >
                     មុខវិជ្ជា
                   </th>
                   <th
                     rowSpan={3}
-                    className="border border-slate-400 px-1.5 py-2 text-center min-w-[78px] leading-tight"
+                    className="border border-slate-400 px-1 py-1.5 text-center w-[66px] leading-tight"
                   >
                     កម្រិតពិន្ទុ នៅដើមឆ្នាំ
                   </th>
@@ -941,7 +941,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                 <th
                   colSpan={2}
                   rowSpan={2}
-                  className="border border-slate-400 px-1.5 py-1.5 text-center bg-emerald-50/70 text-emerald-950 leading-tight"
+                  className="border border-slate-400 px-1 py-1.5 text-center w-[76px] bg-emerald-50/70 text-emerald-950 leading-tight"
                 >
                   កម្រិតពិន្ទុ នៅចុងឆ្នាំ
                 </th>
@@ -951,27 +951,27 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                   <th
                     key={m.key}
                     colSpan={2}
-                    className="border border-slate-400 px-1 py-1 text-center whitespace-nowrap"
+                    className="border border-slate-400 px-0.5 py-1 text-center whitespace-nowrap"
                   >
                     {m.shortKm}
                   </th>
                 ))}
               </tr>
-              <tr className="bg-slate-50/80 text-[10px] text-slate-600 font-medium">
+              <tr className="bg-slate-50/80 text-[9.5px] text-slate-600 font-medium">
                 {months.map((m) => (
                   <React.Fragment key={m.key}>
-                    <th className="border border-slate-400 px-0.5 py-1 text-center w-10 bg-blue-50/30">
+                    <th className="border border-slate-400 px-0.5 py-1 text-center bg-blue-50/30">
                       ផែន
                     </th>
-                    <th className="border border-slate-400 px-0.5 py-1 text-center w-10">
+                    <th className="border border-slate-400 px-0.5 py-1 text-center">
                       សម្រេច
                     </th>
                   </React.Fragment>
                 ))}
-                <th className="border border-slate-400 px-0.5 py-1 text-center w-11 bg-emerald-50/40">
+                <th className="border border-slate-400 px-0.5 py-1 text-center bg-emerald-50/40">
                   ផែន
                 </th>
-                <th className="border border-slate-400 px-0.5 py-1 text-center w-11 bg-emerald-50/40">
+                <th className="border border-slate-400 px-0.5 py-1 text-center bg-emerald-50/40">
                   សម្រេច
                 </th>
               </tr>
@@ -984,7 +984,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                 const endActualGrade = inferGradeFromCellText(row.endActual, row.maxScore);
                 return (
                   <tr key={row.subjectId} className="hover:bg-blue-50/20">
-                    <td className="border border-slate-300 px-2.5 py-1 font-semibold text-slate-900 whitespace-nowrap sticky left-0 z-10 bg-white">
+                    <td className="border border-slate-300 px-2 py-1 font-semibold text-slate-900 truncate sticky left-0 z-10 bg-white">
                       {row.labelKm}
                     </td>
                     <td className="border border-slate-300 p-0 bg-slate-50/40">
@@ -995,7 +995,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                           handleRowFieldChange(row.subjectId, 'baseline', e.target.value)
                         }
                         aria-label={`${row.labelKm} ពិន្ទុដើមឆ្នាំ`}
-                        className={`w-full px-1 py-1.5 text-center font-mono tabular-nums text-[11px] bg-transparent focus:bg-blue-50/60 focus:outline-none ${getGradeInputColor(
+                        className={`w-full px-0.5 py-1.5 text-center font-mono tabular-nums text-[10.5px] bg-transparent focus:bg-blue-50/60 focus:outline-none ${getGradeInputColor(
                           baseGrade
                         )}`}
                       />
@@ -1019,7 +1019,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                                 )
                               }
                               aria-label={`${row.labelKm} ${m.labelKm} ផែនការ`}
-                              className={`w-full min-w-[38px] px-0.5 py-1.5 text-center font-mono tabular-nums text-[11px] bg-transparent focus:bg-blue-50 focus:outline-none ${getGradeInputColor(
+                              className={`w-full px-0.5 py-1.5 text-center font-mono tabular-nums text-[10.5px] bg-transparent focus:bg-blue-50 focus:outline-none ${getGradeInputColor(
                                 planGrade
                               )}`}
                             />
@@ -1037,7 +1037,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                                 )
                               }
                               aria-label={`${row.labelKm} ${m.labelKm} សម្រេច`}
-                              className={`w-full min-w-[38px] px-0.5 py-1.5 text-center font-mono tabular-nums text-[11px] bg-transparent focus:bg-emerald-50/60 focus:outline-none ${getGradeInputColor(
+                              className={`w-full px-0.5 py-1.5 text-center font-mono tabular-nums text-[10.5px] bg-transparent focus:bg-emerald-50/60 focus:outline-none ${getGradeInputColor(
                                 actualGrade
                               )}`}
                             />
@@ -1053,7 +1053,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                           handleRowFieldChange(row.subjectId, 'endPlan', e.target.value)
                         }
                         aria-label={`${row.labelKm} ចុងឆ្នាំ ផែនការ`}
-                        className={`w-full min-w-[42px] px-0.5 py-1.5 text-center font-mono tabular-nums text-[11px] bg-transparent focus:bg-emerald-50 focus:outline-none ${getGradeInputColor(
+                        className={`w-full px-0.5 py-1.5 text-center font-mono tabular-nums text-[10.5px] bg-transparent focus:bg-emerald-50 focus:outline-none ${getGradeInputColor(
                           endPlanGrade
                         )}`}
                       />
@@ -1066,7 +1066,7 @@ export const OfficialStudentPlanSheet: React.FC<OfficialStudentPlanSheetProps> =
                           handleRowFieldChange(row.subjectId, 'endActual', e.target.value)
                         }
                         aria-label={`${row.labelKm} ចុងឆ្នាំ សម្រេច`}
-                        className={`w-full min-w-[42px] px-0.5 py-1.5 text-center font-mono tabular-nums text-[11px] bg-transparent focus:bg-emerald-50 focus:outline-none ${getGradeInputColor(
+                        className={`w-full px-0.5 py-1.5 text-center font-mono tabular-nums text-[10.5px] bg-transparent focus:bg-emerald-50 focus:outline-none ${getGradeInputColor(
                           endActualGrade
                         )}`}
                       />

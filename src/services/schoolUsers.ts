@@ -518,6 +518,8 @@ export async function loadSchoolCloudConfig(): Promise<SchoolCloudConfig | null>
       smcChairName: String(data.smcChairName || ''),
       spreadsheetId: String(data.spreadsheetId || ''),
       spreadsheetTitle: String(data.spreadsheetTitle || ''),
+      dualSourceConfigJson:
+        typeof data.dualSourceConfigJson === 'string' ? data.dualSourceConfigJson : '',
       updatedBy: String(data.updatedBy || ''),
       createdAt: formatTimestamp(data.createdAt),
       updatedAt: formatTimestamp(data.updatedAt),
@@ -531,13 +533,14 @@ export async function saveSchoolCloudConfig(
   actorUid: string,
   profile: SchoolProfile,
   spreadsheetId: string,
-  spreadsheetTitle: string
+  spreadsheetTitle: string,
+  dualSourceConfigJson?: string
 ): Promise<void> {
   const path = 'schoolConfig/primary';
   const ref = doc(db, 'schoolConfig', 'primary');
   try {
     const existing = await getDoc(ref);
-    const baseFields = {
+    const baseFields: Record<string, unknown> = {
       schoolName: clampString(profile.schoolName, 160, 'សាលារៀន'),
       province: clampString(profile.province, 100),
       district: clampString(profile.district, 100),
@@ -549,6 +552,9 @@ export async function saveSchoolCloudConfig(
       updatedBy: actorUid,
       updatedAt: serverTimestamp(),
     };
+    if (typeof dualSourceConfigJson === 'string') {
+      baseFields.dualSourceConfigJson = clampString(dualSourceConfigJson, 4000);
+    }
 
     if (existing.exists()) {
       await updateDoc(ref, baseFields);
@@ -557,6 +563,45 @@ export async function saveSchoolCloudConfig(
         configId: 'primary',
         ...baseFields,
         createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveSchoolCloudDualSourceConfig(
+  actorUid: string,
+  dualSourceConfigJson: string,
+  fallbackProfile?: SchoolProfile,
+  fallbackSpreadsheet?: { id: string; title: string }
+): Promise<void> {
+  const path = 'schoolConfig/primary';
+  const ref = doc(db, 'schoolConfig', 'primary');
+  const clampedJson = clampString(dualSourceConfigJson, 4000);
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        dualSourceConfigJson: clampedJson,
+        updatedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (fallbackProfile) {
+      await setDoc(ref, {
+        configId: 'primary',
+        schoolName: clampString(fallbackProfile.schoolName, 160, 'សាលារៀន'),
+        province: clampString(fallbackProfile.province, 100),
+        district: clampString(fallbackProfile.district, 100),
+        academicYear: clampString(fallbackProfile.academicYear, 40),
+        principalName: clampString(fallbackProfile.principalName, 120),
+        smcChairName: clampString(fallbackProfile.smcChairName, 120),
+        spreadsheetId: clampString(fallbackSpreadsheet?.id || '', 160),
+        spreadsheetTitle: clampString(fallbackSpreadsheet?.title || '', 200),
+        dualSourceConfigJson: clampedJson,
+        updatedBy: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
     }
   } catch (error) {

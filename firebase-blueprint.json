@@ -219,6 +219,11 @@
           "maxLength": 200,
           "description": "Shared school Google Spreadsheet title."
         },
+        "dualSourceConfigJson": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Serialized JSON configuration for Source 1 (Students), Source 2 (Scores), Source 3 (Grade 7 Diagnostic), and Homeroom Teacher tab."
+        },
         "updatedBy": {
           "type": "string",
           "minLength": 1,

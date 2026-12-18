@@ -869,12 +869,14 @@ export const SheetDataImporterView: React.FC<SheetDataImporterViewProps> = ({
           const res = await readSheetRange(tok, s1Id, tabToUse, rangeToUse || undefined);
           setStuResolvedRange(res.resolvedRange);
           setStuRawRows(res.values);
-          saveDualConfig({
-            studentSheetId: s1Id,
-            studentTab: tabToUse,
-            studentRange: rangeToUse,
-            studentFirstRowHeader: stuFirstHeader,
-          });
+          if (saved.studentSheetId || s1Id !== currentSpreadsheet.spreadsheetId) {
+            saveDualConfig({
+              studentSheetId: s1Id,
+              studentTab: tabToUse,
+              studentRange: rangeToUse,
+              studentFirstRowHeader: stuFirstHeader,
+            });
+          }
 
           // Automatically scan another tab in Source 1 for Homeroom Teachers (គ្រូបន្ទុកថ្នាក់)
           const preferredHrTab = (homeroomTab || saved.homeroomTeacherTab || '').trim();

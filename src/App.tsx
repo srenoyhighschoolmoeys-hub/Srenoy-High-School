@@ -90,7 +90,15 @@ import {
 } from './services/googleSheets';
 import {
   fetchAuthoritativeSource1Students,
+  hasConfiguredDualSources,
+  hydrateDualSourceConfigFromCloud,
+  loadDualSourceConfig,
+  markDualSourceCloudSynced,
+  parseDualSourceConfigJson,
   parseSource1RawToMasterStudents,
+  registerDualSourceCloudSync,
+  sanitizeDualSourceConfig,
+  serializeDualSourceConfig,
 } from './services/source1MasterStudents';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { PendingAccessScreen } from './components/PendingAccessScreen';
@@ -115,6 +123,7 @@ import {
   refreshMyUserAccount,
   resolveOrCreateUserAccount,
   saveSchoolCloudConfig,
+  saveSchoolCloudDualSourceConfig,
   updateOwnUserProfile,
 } from './services/schoolUsers';
 
@@ -477,16 +486,60 @@ export default function App() {
       let cloudSpreadsheetId = '';
       try {
         const cloudConfig = await loadSchoolCloudConfig();
+        const localDual = sanitizeDualSourceConfig(loadDualSourceConfig());
+        const cloudDual = parseDualSourceConfigJson(cloudConfig?.dualSourceConfigJson);
+
         if (cloudConfig) {
-          setSchoolProfile({
+          const hydratedProfile: SchoolProfile = {
             schoolName: cloudConfig.schoolName,
             province: cloudConfig.province,
             district: cloudConfig.district,
             academicYear: cloudConfig.academicYear,
             principalName: cloudConfig.principalName,
             smcChairName: cloudConfig.smcChairName,
-          });
+          };
+          setSchoolProfile(hydratedProfile);
           cloudSpreadsheetId = cloudConfig.spreadsheetId;
+
+          if (hasConfiguredDualSources(cloudDual)) {
+            hydrateDualSourceConfigFromCloud(cloudDual!);
+          }
+
+          // If a Manager has Source 1/2/3 configured locally (e.g. from AI Studio) that isn't yet in Firestore,
+          // push it automatically to Firestore so Vercel & all devices share the exact same sources.
+          if (
+            isManagerRole(account.role) &&
+            hasConfiguredDualSources(localDual) &&
+            (!cloudDual?.studentSheetId || !cloudDual?.scoreSheetId || !cloudDual?.homeroomTeacherTab)
+          ) {
+            const mergedDual = sanitizeDualSourceConfig({
+              ...localDual,
+              ...(cloudDual || {}),
+            });
+            const serialized = serializeDualSourceConfig(mergedDual);
+            markDualSourceCloudSynced(mergedDual);
+            void saveSchoolCloudDualSourceConfig(
+              account.uid,
+              serialized,
+              hydratedProfile,
+              {
+                id: cloudConfig.spreadsheetId,
+                title: cloudConfig.spreadsheetTitle,
+              }
+            ).catch(() => {});
+          }
+        } else if (isManagerRole(account.role) && hasConfiguredDualSources(localDual)) {
+          const serialized = serializeDualSourceConfig(localDual);
+          markDualSourceCloudSynced(localDual);
+          void saveSchoolCloudDualSourceConfig(
+            account.uid,
+            serialized,
+            schoolProfile,
+            {
+              id: getLastActiveSpreadsheetId() || '',
+              title: schoolProfile.schoolName || 'សាលារៀន',
+            }
+          ).catch(() => {});
         }
       } catch {
         // Non-fatal if schoolConfig has not been initialized yet
@@ -506,8 +559,28 @@ export default function App() {
         await connectSpreadsheetById(accessToken, targetSheetId, account);
       }
     },
-    [connectSpreadsheetById]
+    [connectSpreadsheetById, schoolProfile]
   );
+
+  // Continuously sync any Source 1–3 configuration changes made by Principal/Admin to Firestore cloud
+  useEffect(() => {
+    if (!userAccount || userAccount.status !== 'active' || !isManagerRole(userAccount.role)) {
+      registerDualSourceCloudSync(null);
+      return;
+    }
+    registerDualSourceCloudSync((cfg) => {
+      const serialized = serializeDualSourceConfig(cfg);
+      void saveSchoolCloudDualSourceConfig(
+        userAccount.uid,
+        serialized,
+        schoolProfile,
+        spreadsheet
+          ? { id: spreadsheet.spreadsheetId, title: spreadsheet.title }
+          : undefined
+      ).catch(() => {});
+    });
+    return () => registerDualSourceCloudSync(null);
+  }, [userAccount, schoolProfile, spreadsheet]);
 
   // Resolve Firestore RBAC profile if Firebase session restored without handleLogin
   useEffect(() => {

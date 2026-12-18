@@ -219,6 +219,7 @@ export interface SchoolCloudConfig extends SchoolProfile {
   configId: 'primary';
   spreadsheetId: string;
   spreadsheetTitle: string;
+  dualSourceConfigJson?: string;
   updatedBy: string;
   createdAt: string | null;
   updatedAt: string | null;
