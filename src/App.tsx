@@ -16,7 +16,6 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-  Building2,
   Shield,
   Layers,
   FileDown,
@@ -24,6 +23,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Target,
+  ChevronDown,
+  ChevronRight,
+  Settings,
 } from 'lucide-react';
 import {
   ActiveView,
@@ -116,31 +118,68 @@ import {
   updateOwnUserProfile,
 } from './services/schoolUsers';
 
+const KH_DIGITS_APP = ['០', '១', '២', '៣', '៤', '៥', '៦', '៧', '៨', '៩'];
+const KH_DAYS_APP = ['អាទិត្យ', 'ចន្ទ', 'អង្គារ', 'ពុធ', 'ព្រហស្បតិ៍', 'សុក្រ', 'សៅរ៍'];
+const KH_MONTHS_APP = [
+  'មករា',
+  'កុម្ភៈ',
+  'មីនា',
+  'មេសា',
+  'ឧសភា',
+  'មិថុនា',
+  'កក្កដា',
+  'សីហា',
+  'កញ្ញា',
+  'តុលា',
+  'វិច្ឆិកា',
+  'ធ្នូ',
+];
+
+function toKhDigits(val: number | string): string {
+  return String(val).replace(/[0-9]/g, (d) => KH_DIGITS_APP[Number(d)] || d);
+}
+
+function formatKhmerDateAndClock(now: Date): { dateKm: string; clock: string } {
+  const dayName = KH_DAYS_APP[now.getDay()];
+  const dayNum = toKhDigits(now.getDate());
+  const monthName = KH_MONTHS_APP[now.getMonth()];
+  const yearKm = toKhDigits(now.getFullYear());
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  return {
+    dateKm: `ថ្ងៃ${dayName} ទី${dayNum} ខែ${monthName} ${yearKm}`,
+    clock: `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`,
+  };
+}
+
 const NAV_ITEMS: Array<{
   id: ActiveView;
   label: string;
   group: 'principal' | 'teacher';
   icon: React.ComponentType<{ className?: string }>;
+  tileBg: string;
   managerOnly?: boolean;
 }> = [
   // ១. មុខងារធំទី១៖ គណៈគ្រប់គ្រង
-  { id: 'principal-tables', label: 'តារាងឧបសម្ព័ន្ធ គណៈគ្រប់គ្រង', group: 'principal', icon: Layers, managerOnly: true },
-  { id: 'principal-books', label: 'សៀវភៅនាយក (៦ ក្បាល)', group: 'principal', icon: Briefcase, managerOnly: true },
-  { id: 'dashboard', label: 'ផ្ទាំងវិភាគប្រចាំថ្ងៃ', group: 'principal', icon: LayoutDashboard },
-  { id: 'sheet-import', label: 'ទាញសិស្ស & ពិន្ទុពី Sheet', group: 'principal', icon: FileDown },
-  { id: 'reports', label: 'របាយការណ៍ប្រចាំថ្ងៃ', group: 'principal', icon: FileBarChart2 },
-  { id: 'users', label: 'គ្រប់គ្រងគណនី និងសិទ្ធិ', group: 'principal', icon: Shield, managerOnly: true },
+  { id: 'principal-tables', label: 'តារាងឧបសម្ព័ន្ធ គណៈគ្រប់គ្រង', group: 'principal', icon: Layers, tileBg: 'bg-emerald-500', managerOnly: true },
+  { id: 'principal-books', label: 'សៀវភៅនាយក (៦ ក្បាល)', group: 'principal', icon: Briefcase, tileBg: 'bg-blue-600', managerOnly: true },
+  { id: 'dashboard', label: 'ផ្ទាំងវិភាគប្រចាំថ្ងៃ', group: 'principal', icon: LayoutDashboard, tileBg: 'bg-cyan-500' },
+  { id: 'sheet-import', label: 'តភ្ជាប់ & ទាញពី Sheets', group: 'principal', icon: FileDown, tileBg: 'bg-violet-500' },
+  { id: 'reports', label: 'របាយការណ៍ប្រចាំថ្ងៃ', group: 'principal', icon: FileBarChart2, tileBg: 'bg-teal-500' },
+  { id: 'users', label: 'គ្រប់គ្រងគណនី និងសិទ្ធិ', group: 'principal', icon: Shield, tileBg: 'bg-amber-500', managerOnly: true },
 
   // ២. មុខងារធំទី២៖ គ្រូបង្រៀន និងសៀវភៅសិស្ស
-  { id: 'teacher-tables', label: 'តារាងឧបសម្ព័ន្ធ គ្រូ & សៀវភៅសិស្ស', group: 'teacher', icon: Target },
-  { id: 'teacher-books', label: 'សៀវភៅគ្រូបង្រៀន (៦ ក្បាល)', group: 'teacher', icon: BookOpen },
-  { id: 'students', label: 'ទិន្នន័យសិស្ស', group: 'teacher', icon: Users },
-  { id: 'attendance', label: 'វត្តមានប្រចាំថ្ងៃ', group: 'teacher', icon: CheckSquare },
+  { id: 'teacher-tables', label: 'តារាងគ្រូ & សៀវភៅសិស្ស', group: 'teacher', icon: Target, tileBg: 'bg-emerald-500' },
+  { id: 'teacher-books', label: 'សៀវភៅគ្រូបង្រៀន (៦ ក្បាល)', group: 'teacher', icon: BookOpen, tileBg: 'bg-indigo-500' },
+  { id: 'students', label: 'ទិន្នន័យសិស្ស', group: 'teacher', icon: Users, tileBg: 'bg-blue-500' },
+  { id: 'attendance', label: 'វត្តមានប្រចាំថ្ងៃ', group: 'teacher', icon: CheckSquare, tileBg: 'bg-orange-500' },
 ];
 
-const NAV_GROUP_LABELS: Record<'principal' | 'teacher', string> = {
-  principal: '១. គណៈគ្រប់គ្រង',
-  teacher: '២. គ្រូបង្រៀន & សៀវភៅសិស្ស',
+const NAV_GROUP_META: Record<
+  'principal' | 'teacher',
+  { label: string; tileBg: string; icon: React.ComponentType<{ className?: string }> }
+> = {
+  principal: { label: 'គណៈគ្រប់គ្រង', tileBg: 'bg-blue-600', icon: Briefcase },
+  teacher: { label: 'គ្រូបង្រៀន', tileBg: 'bg-emerald-600', icon: BookOpen },
 };
 
 export default function App() {
@@ -186,11 +225,23 @@ export default function App() {
   const [requestedSectionNonce, setRequestedSectionNonce] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState<{ principal: boolean; teacher: boolean }>({
+    principal: true,
+    teacher: true,
+  });
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(() =>
     getDefaultSchoolProfile('សាលារៀន')
   );
   const [isSchoolProfileOpen, setIsSchoolProfileOpen] = useState(false);
+
+  // Live clock for top bar
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowDate(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Global Cmd+K / Ctrl+K shortcut for Quick Command Palette
   useEffect(() => {
@@ -1281,251 +1332,311 @@ export default function App() {
     );
   }
 
-  const activeNavMeta = visibleNavItems.find((item) => item.id === activeView) || visibleNavItems[0];
-  const userInitials = (userAccount.displayName || userAccount.email || 'U')
-    .trim()
-    .slice(0, 2)
-    .toUpperCase();
+  const { dateKm, clock } = formatKhmerDateAndClock(nowDate);
+  const activeStudentCount = students.filter(
+    (s) => s.status !== 'ផ្អាកការសិក្សា' && s.status !== 'ផ្លាស់ចេញ'
+  ).length;
+  const activeFemaleCount = students.filter(
+    (s) =>
+      s.status !== 'ផ្អាកការសិក្សា' &&
+      s.status !== 'ផ្លាស់ចេញ' &&
+      (s.gender === 'ស្រី' || s.gender.toLowerCase().includes('f'))
+  ).length;
+  const searchQueryNorm = sidebarSearch.trim().toLowerCase();
 
   return (
-    <div className="min-h-screen bg-[#F6F8FB] text-slate-900 flex">
-      {/* Mobile Sidebar Backdrop */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs lg:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
-
-      {/* Modern Midnight-Obsidian Institutional Sidebar */}
-      <aside
-        className={`no-print fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 bg-[#0B1324] text-slate-200 border-r border-slate-800/90 flex flex-col justify-between transition-all duration-200 ${
-          sidebarCollapsed ? 'lg:w-[74px]' : 'w-[268px]'
-        } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
-      >
-        <div className="flex flex-col min-h-0 flex-1">
-          {/* Brand Header */}
-          <div className="h-16 px-4 border-b border-slate-800/80 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shrink-0 shadow-sm">
-                <svg viewBox="0 0 24 24" className="w-4.5 h-4.5" fill="none" stroke="currentColor" strokeWidth="2.1">
-                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-                  <path d="M9 7h7M9 11h5" />
-                </svg>
-              </div>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <p className="text-[15px] font-bold tracking-tight text-white truncate">
-                    អភិបាលកិច្ចសាលារៀន
-                  </p>
-                  <p className="text-[11px] text-slate-400 truncate">MoEYS ២០២៦</p>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="បិទម៉ឺនុយ"
-              className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed((prev) => !prev)}
-              aria-label={sidebarCollapsed ? 'ពង្រីករបារចំហៀង' : 'បង្រួមរបារចំហៀង'}
-              title={sidebarCollapsed ? 'ពង្រីករបារចំហៀង' : 'បង្រួមរបារចំហៀង'}
-              className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer shrink-0"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-
-          {/* Grouped 2-Pillar Navigation (គណៈគ្រប់គ្រង & គ្រូបង្រៀន) */}
-          <nav className="p-3 space-y-5 overflow-y-auto flex-1">
-            {(['principal', 'teacher'] as const).map((groupKey) => {
-              const groupItems = visibleNavItems.filter((item) => item.group === groupKey);
-              if (groupItems.length === 0) return null;
-              return (
-                <div key={groupKey} className="space-y-1">
-                  {!sidebarCollapsed && (
-                    <p className="px-3 pb-1 text-[11px] font-medium text-slate-500 tracking-wide">
-                      {NAV_GROUP_LABELS[groupKey]}
-                    </p>
-                  )}
-                  {groupItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeView === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        title={sidebarCollapsed ? item.label : undefined}
-                        onClick={() => {
-                          setActiveView(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center ${
-                          sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
-                        } gap-2 py-2.5 text-[13.5px] font-medium rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                          isActive
-                            ? 'bg-blue-600 text-white shadow-sm shadow-blue-950/50'
-                            : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
-                        }`}
-                      >
-                        <span className="flex items-center gap-3 min-w-0">
-                          <Icon
-                            className={`w-[17px] h-[17px] shrink-0 ${
-                              isActive ? 'text-white' : 'text-slate-400'
-                            }`}
-                          />
-                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                        </span>
-                        {!sidebarCollapsed && item.id === 'users' && pendingUsersCount > 0 && (
-                          <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-amber-500 text-slate-950 rounded-md shrink-0">
-                            {pendingUsersCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Connected Google Sheet & Account Footer */}
-        <div className="p-3 border-t border-slate-800/80 space-y-2.5 bg-[#080F1E]">
-          {!sidebarCollapsed && (
-            <div className="rounded-xl bg-white/[0.04] border border-white/[0.07] p-3 space-y-1.5">
-              <p className="text-[11px] text-slate-400">Google Sheet កំពុងភ្ជាប់</p>
-              <p className="text-xs font-semibold text-white truncate" title={spreadsheet.title}>
-                {spreadsheet.title}
-              </p>
-              <div className="flex items-center gap-2.5 pt-1 text-[11px]">
-                <a
-                  href={spreadsheet.spreadsheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-blue-300 hover:text-blue-200 inline-flex items-center gap-1"
-                >
-                  <span>បើក Sheets</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                <span className="text-slate-600" aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => setShowConnector(true)}
-                  className="font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <FolderSync className="w-3 h-3" />
-                  <span>ប្ដូរឯកសារ</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div
-            className={`flex items-center ${
-              sidebarCollapsed ? 'justify-center' : 'justify-between'
-            } gap-2.5 px-1.5 py-1`}
+    <div className="min-h-screen bg-[#F7F9FC] text-slate-900 flex flex-col">
+      {/* ==================== CLEAN WHITE TOP HEADER BAR (Matching Reference) ==================== */}
+      <header className="no-print sticky top-0 z-30 h-16 bg-white border-b border-slate-200/90 px-4 lg:px-5 flex items-center justify-between gap-4 shrink-0">
+        {/* Left: Emblem + School Name + Khmer Date/Clock + Academic Year */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="បើកម៉ឺនុយ"
+            className="lg:hidden p-2 -ml-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer shrink-0"
           >
-            {!sidebarCollapsed && (
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 text-blue-200 text-xs font-mono font-bold flex items-center justify-center shrink-0">
-                  {userInitials}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">
-                    {userAccount.displayName}
-                  </p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    {getRoleLabelKm(userAccount.role)}
-                    {userAccount.assignedClass ? ` · ${userAccount.assignedClass}` : ''}
-                  </p>
-                </div>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="ចាកចេញពីគណនី"
-              title="ចាកចេញ"
-              className="p-2 text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg transition-colors shrink-0 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <Menu className="w-5 h-5" />
+          </button>
+
+          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs font-bold text-xs tracking-tight select-none">
+            សាលា
+          </div>
+
+          <div className="min-w-0">
+            <h1 className="text-[15px] sm:text-base font-bold text-slate-950 truncate leading-tight">
+              {schoolProfile.schoolName || spreadsheet.title}
+            </h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate mt-0.5 flex items-center gap-1.5">
+              <span className="hidden sm:inline">{dateKm}</span>
+              <span className="hidden sm:inline text-slate-300" aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums font-semibold text-slate-700">{clock}</span>
+              <span className="text-slate-300" aria-hidden="true">·</span>
+              <span>ឆ្នាំសិក្សា {schoolProfile.academicYear || '២០២៥-២០២៦'}</span>
+            </p>
           </div>
         </div>
-      </aside>
 
-      {/* Main Workspace Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Glassmorphic Sticky Top Bar */}
-        <header className="no-print sticky top-0 z-20 h-16 bg-white/85 backdrop-blur-md border-b border-slate-200/80 px-5 lg:px-7 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="បើកម៉ឺនុយ"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-500 hidden md:inline truncate max-w-[220px]">
-                {schoolProfile.schoolName || spreadsheet.title}
+        {/* Right: User Info + Live Student Counts + Clean Utility Icon Pill Bar + Sign Out */}
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="hidden md:block text-right leading-tight">
+            <p className="text-xs sm:text-[13px] font-bold text-slate-900 truncate max-w-[200px]">
+              {userAccount.displayName}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+              <span>{getRoleLabelKm(userAccount.role)}</span>
+              <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+              <span className="font-medium text-slate-700">
+                សិស្ស {toKhDigits(activeStudentCount)} (ស្រី {toKhDigits(activeFemaleCount)})
               </span>
-              <span className="text-slate-300 hidden md:inline" aria-hidden="true">/</span>
-              <h1 className="font-bold text-slate-900 truncate tracking-tight">
-                {activeNavMeta.label}
-              </h1>
-            </div>
+            </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            {/* Quick Command Search Trigger */}
+          {/* Bordered Utility Action Bar (Strictly Wired Real Actions) */}
+          <div className="flex items-center gap-0.5 bg-slate-50/90 border border-slate-200/90 rounded-xl p-1">
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={isLoadingData}
+              title="ធ្វើបច្ចុប្បន្នភាពទិន្នន័យ"
+              aria-label="ធ្វើបច្ចុប្បន្នភាពទិន្នន័យ"
+              className="p-2 text-slate-600 hover:text-blue-700 hover:bg-white rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoadingData ? 'animate-spin' : ''}`} />
+            </button>
+
+            <a
+              href={spreadsheet.spreadsheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`បើក Google Sheet (${spreadsheet.title})`}
+              aria-label="បើក Google Sheet"
+              className="p-2 text-emerald-700 hover:text-emerald-800 hover:bg-white rounded-lg transition-colors"
+            >
+              <ExternalLink className="w-4 h-4" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setShowConnector(true)}
+              title="ប្ដូរឯកសារ Google Sheet"
+              aria-label="ប្ដូរឯកសារ Google Sheet"
+              className="p-2 text-slate-600 hover:text-blue-700 hover:bg-white rounded-lg transition-colors cursor-pointer"
+            >
+              <FolderSync className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => setIsCommandOpen(true)}
-              className="px-3 py-1.5 text-xs text-slate-500 bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200/80 rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              title="ស្វែងរករហ័ស (Ctrl+K)"
+              aria-label="ស្វែងរករហ័ស"
+              className="p-2 text-slate-600 hover:text-blue-700 hover:bg-white rounded-lg transition-colors cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden sm:inline">ស្វែងរករហ័ស...</span>
-              <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-white border border-slate-200 rounded-md">
-                Ctrl K
-              </kbd>
+              <Search className="w-4 h-4" />
             </button>
 
             {isManager && (
               <button
                 type="button"
                 onClick={() => setIsSchoolProfileOpen(true)}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 hover:border-slate-300 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                title="កំណត់ព័ត៌មានសាលារៀន"
+                aria-label="កំណត់ព័ត៌មានសាលារៀន"
+                className="p-2 text-slate-600 hover:text-blue-700 hover:bg-white rounded-lg transition-colors cursor-pointer"
               >
-                <Building2 className="w-3.5 h-3.5 text-blue-700" />
-                <span className="hidden sm:inline">ព័ត៌មានសាលា</span>
+                <Settings className="w-4 h-4" />
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={handleRefreshAll}
-              disabled={isLoadingData}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-all flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">ធ្វើបច្ចុប្បន្នភាព</span>
-            </button>
           </div>
-        </header>
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            title="ចាកចេញពីប្រព័ន្ធ"
+            aria-label="ចាកចេញពីប្រព័ន្ធ"
+            className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* ==================== BODY: WHITE ACCORDION SIDEBAR + SOFT CANVAS ==================== */}
+      <div className="flex flex-1 min-w-0 relative">
+        {/* Mobile Sidebar Backdrop */}
+        {mobileMenuOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-xs lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+
+        {/* Clean White Collapsible Sidebar (Matching Reference) */}
+        <aside
+          className={`no-print fixed lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] inset-y-0 left-0 z-40 bg-white border-r border-slate-200/90 flex flex-col justify-between transition-all duration-200 ${
+            sidebarCollapsed ? 'lg:w-[72px]' : 'w-[264px]'
+          } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
+        >
+          <div className="flex flex-col min-h-0 flex-1">
+            {/* Sidebar Section Title & Collapse Button */}
+            <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+              {!sidebarCollapsed && (
+                <span className="text-xs font-semibold text-slate-500 tracking-wide">
+                  មុខងារប្រព័ន្ធ
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="បិទម៉ឺនុយ"
+                className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                aria-label={sidebarCollapsed ? 'ពង្រីករបារចំហៀង' : 'បង្រួមរបារចំហៀង'}
+                title={sidebarCollapsed ? 'ពង្រីករបារចំហៀង' : 'បង្រួមរបារចំហៀង'}
+                className={`hidden lg:flex p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                  sidebarCollapsed ? 'mx-auto' : ''
+                }`}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {/* Live Sidebar Search Input */}
+            {!sidebarCollapsed && (
+              <div className="px-3 pb-3 border-b border-slate-100 shrink-0">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={sidebarSearch}
+                    onChange={(e) => setSidebarSearch(e.target.value)}
+                    placeholder="ស្វែងរកមុខងារ..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs text-slate-800 bg-slate-50/90 border border-slate-200/90 rounded-xl placeholder:text-slate-400 focus:bg-white focus:border-blue-400 focus:outline-none transition-colors"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Expandable 2-Pillar Accordion Navigation Tree */}
+            <nav className="p-2.5 space-y-2 overflow-y-auto flex-1">
+              {(['principal', 'teacher'] as const).map((groupKey) => {
+                const groupItems = visibleNavItems.filter(
+                  (item) =>
+                    item.group === groupKey &&
+                    (!searchQueryNorm || item.label.toLowerCase().includes(searchQueryNorm))
+                );
+                if (groupItems.length === 0) return null;
+
+                const groupMeta = NAV_GROUP_META[groupKey];
+                const GroupIcon = groupMeta.icon;
+                const isExpanded = searchQueryNorm ? true : expandedGroups[groupKey];
+                const hasActiveChild = groupItems.some((it) => it.id === activeView);
+
+                return (
+                  <div key={groupKey} className="space-y-1 pb-1.5 border-b border-slate-100 last:border-b-0">
+                    {/* Accordion Parent Header */}
+                    {!sidebarCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            [groupKey]: !prev[groupKey],
+                          }))
+                        }
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-2 rounded-xl transition-colors cursor-pointer ${
+                          hasActiveChild
+                            ? 'bg-slate-50 text-slate-950'
+                            : 'text-slate-800 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-8 h-8 rounded-lg ${groupMeta.tileBg} text-white flex items-center justify-center shrink-0 shadow-2xs`}
+                          >
+                            <GroupIcon className="w-4 h-4" />
+                          </span>
+                          <span className="text-[13.5px] font-bold truncate">
+                            {groupMeta.label}
+                          </span>
+                        </span>
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                      </button>
+                    )}
+
+                    {/* Nested Child Menu Items */}
+                    {(isExpanded || sidebarCollapsed) && (
+                      <div className={sidebarCollapsed ? 'space-y-1.5' : 'pl-3 space-y-0.5'}>
+                        {groupItems.map((item) => {
+                          const Icon = item.icon;
+                          const isActive = activeView === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              title={sidebarCollapsed ? item.label : undefined}
+                              onClick={() => {
+                                setActiveView(item.id);
+                                setMobileMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center ${
+                                sidebarCollapsed ? 'justify-center px-1.5' : 'justify-between px-2'
+                              } gap-2 py-1.5 text-[13px] rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                                isActive
+                                  ? 'bg-blue-50 text-blue-800 font-semibold'
+                                  : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950 font-medium'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`w-7 h-7 rounded-lg ${item.tileBg} text-white flex items-center justify-center shrink-0 shadow-2xs`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                </span>
+                                {!sidebarCollapsed && (
+                                  <span className="truncate">{item.label}</span>
+                                )}
+                              </span>
+                              {!sidebarCollapsed && item.id === 'users' && pendingUsersCount > 0 ? (
+                                <span className="px-1.5 py-0.5 text-[10.5px] font-mono font-bold bg-amber-500 text-white rounded-md shrink-0">
+                                  {pendingUsersCount}
+                                </span>
+                              ) : !sidebarCollapsed ? (
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isActive ? 'text-blue-600' : 'text-slate-300'
+                                  }`}
+                                />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
+        </aside>
+
+        {/* Main Workspace Viewport */}
+        <div className="flex-1 flex flex-col min-w-0">
 
         {/* Feedback Banner */}
         {banner && (
@@ -1834,6 +1945,24 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Subtle Centered Institutional Footer (Matching Reference) */}
+        <footer className="no-print bg-white border-t border-slate-200/80 px-6 py-3 text-center text-xs text-slate-500">
+          <span className="font-semibold text-slate-700">
+            {schoolProfile.schoolName || spreadsheet.title}
+          </span>
+          {schoolProfile.district && (
+            <>
+              <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+              <span>{schoolProfile.district}</span>
+            </>
+          )}
+          <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+          <span>ឆ្នាំសិក្សា {schoolProfile.academicYear || '២០២៥-២០២៦'}</span>
+          <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+          <span>© ២០២៦</span>
+        </footer>
+      </div>
       </div>
 
       {/* School Official Profile Settings Modal (Principal/Admin only) */}

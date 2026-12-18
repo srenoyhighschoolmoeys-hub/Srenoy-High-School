@@ -7,9 +7,9 @@
 }
 
 :root {
-  --surface-canvas: #f6f8fb;
+  --surface-canvas: #f7f9fc;
   --surface-card: #ffffff;
-  --surface-sidebar: #0b1324;
+  --surface-sidebar: #ffffff;
   --border-subtle: rgba(15, 23, 42, 0.08);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }

@@ -1,0 +1,5 @@
+.aistudio
+public/assets/aistudio
+firestore.rules.test.ts
+security_spec.md
+*.log

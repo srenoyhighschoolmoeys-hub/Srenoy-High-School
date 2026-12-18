@@ -9,6 +9,8 @@ import {
   Calendar,
   Compass,
   ClipboardCheck,
+  ChevronRight,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   BookEntryRow,
@@ -18,13 +20,10 @@ import {
   SheetTabInfo,
   StudentRecord,
 } from '../types/governance';
-import {
-  findAppendixToolByCode,
-  getAppendixToolsForBook,
-} from '../data/appendixDefinitions';
+import { getAppendixToolsForBook } from '../data/appendixDefinitions';
 import { AppendixWorkspace } from './AppendixWorkspace';
 import { TeacherBook1ScheduleSheet } from './TeacherBook1ScheduleSheet';
-import { OfficialAppendixTableSheet } from './OfficialAppendixTableSheet';
+import { TeacherBook1TablesSheet } from './TeacherBook1TablesSheet';
 import { StudentHandbookSheet } from './StudentHandbookSheet';
 
 export type TwoPillarMode = 'principal' | 'teacher';
@@ -49,6 +48,15 @@ interface AppendicesHubViewProps {
   onOpenBookSection: (role: GovernanceRole, bookId: string, section: 'part2' | 'part3') => void;
   renderStudentPlanSheet?: () => React.ReactNode;
 }
+
+const BOOK_TILE_COLORS = [
+  'bg-emerald-500',
+  'bg-blue-600',
+  'bg-indigo-500',
+  'bg-violet-500',
+  'bg-cyan-500',
+  'bg-amber-500',
+];
 
 export const AppendicesHubView: React.FC<AppendicesHubViewProps> = ({
   books,
@@ -103,11 +111,6 @@ export const AppendicesHubView: React.FC<AppendicesHubViewProps> = ({
     [teacherBooks]
   );
 
-  const teacher1PathwayTool = useMemo(
-    () => (teacherBook1 ? findAppendixToolByCode(teacherBook1.id, 'ឧបសម្ព័ន្ធ ១.២') || null : null),
-    [teacherBook1]
-  );
-
   const activeBook = useMemo(() => {
     if (pillar === 'principal') {
       return principalBooks.find((b) => b.id === selectedPrincipalBookId) || principalBooks[0] || null;
@@ -115,16 +118,6 @@ export const AppendicesHubView: React.FC<AppendicesHubViewProps> = ({
     if (selectedTeacherSelection === 'student-books') return null;
     return teacherBooks.find((b) => b.id === selectedTeacherSelection) || teacherBooks[0] || null;
   }, [pillar, principalBooks, selectedPrincipalBookId, teacherBooks, selectedTeacherSelection]);
-
-  const principalTotalTools = useMemo(
-    () => principalBooks.reduce((sum, b) => sum + getAppendixToolsForBook(b.id).length, 0),
-    [principalBooks]
-  );
-
-  const teacherTotalTools = useMemo(
-    () => teacherBooks.reduce((sum, b) => sum + getAppendixToolsForBook(b.id).length, 0) + 4,
-    [teacherBooks]
-  );
 
   const handleSelectAppendix = (bookId: string, appendixId: string) => {
     setActiveAppendixByBook((prev) => ({ ...prev, [bookId]: appendixId }));
@@ -135,253 +128,267 @@ export const AppendicesHubView: React.FC<AppendicesHubViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* ==================== 2 MAIN FUNCTIONAL PILLARS (គណៈគ្រប់គ្រង | គ្រូបង្រៀន) ==================== */}
-      <div className="no-print bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-500">
-              ទម្រង់តារាងផ្លូវការ MoEYS ២០២៦ · បំពេញផ្ទាល់លើតារាង · នាំចេញ Excel / PDF A4 · រក្សាទុក Google Sheet
-            </p>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-950 mt-0.5 tracking-tight">
-              {pillar === 'principal'
-                ? '១. គណៈគ្រប់គ្រង — តារាងឧបសម្ព័ន្ធសៀវភៅនាយក (ន-០១ – ន-០៦)'
-                : '២. គ្រូបង្រៀន — សៀវភៅសិស្ស និងតារាងឧបសម្ព័ន្ធគ្រូ (គ-០១ – គ-០៦)'}
-            </h2>
-          </div>
-
-          {/* 2-Pillar Primary Switcher */}
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl self-start shrink-0">
-            {isManager && (
-              <button
-                type="button"
-                onClick={() => setPillar('principal')}
-                className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-                  pillar === 'principal'
-                    ? 'bg-blue-950 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-950'
-                }`}
-              >
-                <Briefcase className="w-4 h-4 shrink-0" />
-                <span>គណៈគ្រប់គ្រង</span>
-                <span
-                  className={`font-mono tabular-nums text-[11px] ${
-                    pillar === 'principal' ? 'text-blue-200' : 'text-slate-400'
-                  }`}
-                >
-                  ({principalTotalTools})
-                </span>
-              </button>
+      {/* ==================== CLEAN TOP HEADER CARD (Matching Screenshot Style) ==================== */}
+      <div className="no-print bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-2xs">
+        <div className="flex items-center gap-4 min-w-0">
+          <div
+            className={`w-12 h-12 rounded-xl text-white flex items-center justify-center shrink-0 shadow-xs ${
+              pillar === 'principal' ? 'bg-blue-600' : 'bg-emerald-500'
+            }`}
+          >
+            {pillar === 'principal' ? (
+              <Briefcase className="w-6 h-6" />
+            ) : (
+              <BookOpen className="w-6 h-6" />
             )}
-            <button
-              type="button"
-              onClick={() => setPillar('teacher')}
-              className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-                pillar === 'teacher'
-                  ? 'bg-blue-950 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span>គ្រូបង្រៀន & សៀវភៅសិស្ស</span>
-              <span
-                className={`font-mono tabular-nums text-[11px] ${
-                  pillar === 'teacher' ? 'text-blue-200' : 'text-slate-400'
-                }`}
-              >
-                ({teacherTotalTools})
-              </span>
-            </button>
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              {pillar === 'principal'
+                ? 'គណៈគ្រប់គ្រង — តារាងឧបសម្ព័ន្ធសៀវភៅនាយក'
+                : 'គ្រូបង្រៀន — សៀវភៅសិស្ស និងតារាងឧបសម្ព័ន្ធគ្រូ'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
+              បំពេញផ្ទាល់លើតារាងផ្លូវការ MoEYS ២០២៦ · ទាញសិស្សស្វ័យប្រវត្តិ · នាំចេញ Excel & PDF A4
+            </p>
           </div>
         </div>
 
-        {/* Clean Single-Row Book Selector Strip */}
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-          {pillar === 'principal' ? (
-            principalBooks.map((book) => {
-              const isSelected = activeBook?.id === book.id;
+        {/* Clean 2-Pillar Segmented Switcher */}
+        <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl self-start shrink-0">
+          {isManager && (
+            <button
+              type="button"
+              onClick={() => setPillar('principal')}
+              className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                pillar === 'principal'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Briefcase className="w-4 h-4 shrink-0" />
+              <span>គណៈគ្រប់គ្រង</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPillar('teacher')}
+            className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              pillar === 'teacher'
+                ? 'bg-white text-emerald-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>គ្រូបង្រៀន & សៀវភៅសិស្ស</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ==================== CLEAN 3-COLUMN HORIZONTAL ACTION CARDS ==================== */}
+      <div className="no-print grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        {pillar === 'principal' ? (
+          principalBooks.map((book, idx) => {
+            const isSelected = activeBook?.id === book.id;
+            const toolCount = getAppendixToolsForBook(book.id).length;
+            const tileBg = BOOK_TILE_COLORS[idx % BOOK_TILE_COLORS.length];
+            return (
+              <button
+                key={book.id}
+                type="button"
+                onClick={() => setSelectedPrincipalBookId(book.id)}
+                className={`group text-left bg-white rounded-2xl p-4 border transition-all flex items-center justify-between gap-3.5 cursor-pointer ${
+                  isSelected
+                    ? 'border-blue-400 ring-2 ring-blue-100 shadow-xs'
+                    : 'border-slate-200/80 hover:border-slate-300 hover:shadow-xs'
+                }`}
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-xl ${tileBg} text-white flex items-center justify-center shrink-0 font-mono text-xs font-bold shadow-xs`}
+                  >
+                    {book.code}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 truncate">{book.titleKm}</p>
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                      {toolCount} តារាងផ្លូវការ · {(bookEntriesMap[book.id] || []).length} កំណត់ត្រា
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight
+                  className={`w-4 h-4 shrink-0 transition-transform ${
+                    isSelected ? 'text-blue-600 translate-x-0.5' : 'text-slate-400 group-hover:translate-x-0.5'
+                  }`}
+                />
+              </button>
+            );
+          })
+        ) : (
+          <>
+            {/* Student Books Card */}
+            <button
+              type="button"
+              onClick={() => setSelectedTeacherSelection('student-books')}
+              className={`group text-left bg-white rounded-2xl p-4 border transition-all flex items-center justify-between gap-3.5 cursor-pointer ${
+                selectedTeacherSelection === 'student-books'
+                  ? 'border-emerald-400 ring-2 ring-emerald-100 shadow-xs'
+                  : 'border-slate-200/80 hover:border-slate-300 hover:shadow-xs'
+              }`}
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">សៀវភៅសិស្ស (៤ តារាង)</p>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    ផែនការសិស្ស ១.១ · កាលវិភាគ · គន្លងអប់រំ · តាមដាន
+                  </p>
+                </div>
+              </div>
+              <ChevronRight
+                className={`w-4 h-4 shrink-0 transition-transform ${
+                  selectedTeacherSelection === 'student-books'
+                    ? 'text-emerald-600 translate-x-0.5'
+                    : 'text-slate-400 group-hover:translate-x-0.5'
+                }`}
+              />
+            </button>
+
+            {teacherBooks.map((book, idx) => {
+              const isSelected = selectedTeacherSelection === book.id;
               const toolCount = getAppendixToolsForBook(book.id).length;
+              const tileBg = BOOK_TILE_COLORS[(idx + 1) % BOOK_TILE_COLORS.length];
               return (
                 <button
                   key={book.id}
                   type="button"
-                  onClick={() => setSelectedPrincipalBookId(book.id)}
-                  className={`px-3 py-2 rounded-xl border text-left transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  onClick={() => setSelectedTeacherSelection(book.id)}
+                  className={`group text-left bg-white rounded-2xl p-4 border transition-all flex items-center justify-between gap-3.5 cursor-pointer ${
                     isSelected
-                      ? 'bg-blue-700 text-white border-blue-700'
-                      : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-white hover:border-slate-300'
+                      ? 'border-blue-400 ring-2 ring-blue-100 shadow-xs'
+                      : 'border-slate-200/80 hover:border-slate-300 hover:shadow-xs'
                   }`}
                 >
-                  <span className="font-mono font-bold text-xs">{book.code}</span>
-                  <span
-                    className={`ml-1.5 text-xs ${
-                      isSelected ? 'text-blue-100' : 'text-slate-500'
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className={`w-11 h-11 rounded-xl ${tileBg} text-white flex items-center justify-center shrink-0 font-mono text-xs font-bold shadow-xs`}
+                    >
+                      {book.code}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{book.titleKm}</p>
+                      <p className="text-xs text-slate-500 mt-0.5 truncate">
+                        {toolCount} តារាងផ្លូវការ · {(bookEntriesMap[book.id] || []).length} កំណត់ត្រា
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 shrink-0 transition-transform ${
+                      isSelected ? 'text-blue-600 translate-x-0.5' : 'text-slate-400 group-hover:translate-x-0.5'
                     }`}
-                  >
-                    · {toolCount} តារាង
-                  </span>
+                  />
                 </button>
               );
-            })
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setSelectedTeacherSelection('student-books')}
-                className={`px-3.5 py-2 rounded-xl border text-left transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                  selectedTeacherSelection === 'student-books'
-                    ? 'bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-emerald-50/70 text-emerald-950 border-emerald-200 hover:bg-emerald-50'
-                }`}
-              >
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-bold">សៀវភៅសិស្ស</span>
-                <span
-                  className={`text-xs font-mono tabular-nums ${
-                    selectedTeacherSelection === 'student-books'
-                      ? 'text-emerald-100'
-                      : 'text-emerald-700'
-                  }`}
-                >
-                  · 4 តារាង
-                </span>
-              </button>
-
-              {teacherBooks.map((book) => {
-                const isSelected = selectedTeacherSelection === book.id;
-                const toolCount = getAppendixToolsForBook(book.id).length;
-                return (
-                  <button
-                    key={book.id}
-                    type="button"
-                    onClick={() => setSelectedTeacherSelection(book.id)}
-                    className={`px-3 py-2 rounded-xl border text-left transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-700 text-white border-blue-700'
-                        : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <span className="font-mono font-bold text-xs">{book.code}</span>
-                    <span
-                      className={`ml-1.5 text-xs ${
-                        isSelected ? 'text-blue-100' : 'text-slate-500'
-                      }`}
-                    >
-                      · {toolCount} តារាង
-                    </span>
-                  </button>
-                );
-              })}
-            </>
-          )}
-        </div>
-
-        {/* Active Book Context Line (when a governance book is selected) */}
-        {activeBook && (
-          <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <p className="text-xs text-slate-500">
-                <span className="font-mono font-bold text-blue-900">{activeBook.code}</span>
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <span>{activeBook.sheetName}</span>
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  {(bookEntriesMap[activeBook.id] || []).length} កំណត់ត្រាក្នុង Sheet
-                </span>
-              </p>
-              <h3 className="text-sm font-bold text-slate-900 truncate mt-0.5">
-                {activeBook.titleKm}
-              </h3>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenBookSection(activeBook.role, activeBook.id, 'part2')}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Table2 className="w-3.5 h-3.5" />
-                <span>បញ្ជីទិន្នន័យសៀវភៅ</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenBookSection(activeBook.role, activeBook.id, 'part3')}
-                className="px-3 py-1.5 text-xs font-medium text-blue-900 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FileBarChart2 className="w-3.5 h-3.5" />
-                <span>របាយការណ៍ផ្នែកទី៣</span>
-              </button>
-            </div>
-          </div>
+            })}
+          </>
         )}
       </div>
+
+      {/* Active Book Quick Jump Bar */}
+      {activeBook && (
+        <div className="no-print bg-white border border-slate-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm">
+            <FileSpreadsheet className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="font-mono font-bold text-blue-700 shrink-0">{activeBook.code}</span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span className="font-semibold text-slate-900 truncate">{activeBook.titleKm}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenBookSection(activeBook.role, activeBook.id, 'part2')}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>បញ្ជីទិន្នន័យសៀវភៅ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenBookSection(activeBook.role, activeBook.id, 'part3')}
+              className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5" />
+              <span>របាយការណ៍ផ្នែកទី៣</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ==================== WORKSPACE A: សៀវភៅសិស្ស (4 Official Student Tables) ==================== */}
       {pillar === 'teacher' && selectedTeacherSelection === 'student-books' && (
         <div className="space-y-4">
-          <div className="no-print bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {(
-                [
-                  {
-                    id: 'student-plan-1-1' as const,
-                    code: 'ឧបសម្ព័ន្ធ ១.១',
-                    title: 'ផែនការសិក្សារបស់សិស្ស (ទី៧ & ទី៨–១២)',
-                    icon: Target,
-                  },
-                  {
-                    id: 'student-schedule-1-1' as const,
-                    code: 'គ-០១ · ១.១',
-                    title: 'កាលវិភាគរៀនពេញមួយថ្ងៃ',
-                    icon: Calendar,
-                  },
-                  {
-                    id: 'student-pathway-1-2' as const,
-                    code: 'គ-០១ · ១.២',
-                    title: 'តារាងជ្រើសរើសគន្លងអប់រំសិស្ស',
-                    icon: Compass,
-                  },
-                  {
-                    id: 'student-handbook' as const,
-                    code: 'សៀវភៅសិស្ស',
-                    title: 'តារាងតាមដានវត្តមាន EdTech & បំណិនជីវិត',
-                    icon: ClipboardCheck,
-                  },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const isSelected = studentBookTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setStudentBookTab(item.id)}
-                    className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-950 text-white border-blue-950'
-                        : 'bg-white text-slate-900 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                    }`}
+          <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {(
+              [
+                {
+                  id: 'student-plan-1-1' as const,
+                  code: 'ឧបសម្ព័ន្ធ ១.១',
+                  title: 'ផែនការសិក្សារបស់សិស្ស (ទី៧ & ទី៨–១២)',
+                  tile: 'bg-blue-600',
+                  icon: Target,
+                },
+                {
+                  id: 'student-schedule-1-1' as const,
+                  code: 'គ-០១ · ១.១',
+                  title: 'កាលវិភាគរៀនពេញមួយថ្ងៃ',
+                  tile: 'bg-emerald-500',
+                  icon: Calendar,
+                },
+                {
+                  id: 'student-pathway-1-2' as const,
+                  code: 'គ-០១ · ១.២',
+                  title: 'តារាងជ្រើសរើសគន្លងអប់រំសិស្ស',
+                  tile: 'bg-indigo-500',
+                  icon: Compass,
+                },
+                {
+                  id: 'student-handbook' as const,
+                  code: 'សៀវភៅសិស្ស',
+                  title: 'តារាងតាមដានវត្តមាន EdTech & បំណិនជីវិត',
+                  tile: 'bg-cyan-500',
+                  icon: ClipboardCheck,
+                },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const isSelected = studentBookTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStudentBookTab(item.id)}
+                  className={`text-left bg-white p-3.5 rounded-2xl border transition-all flex items-center gap-3 cursor-pointer ${
+                    isSelected
+                      ? 'border-emerald-400 ring-2 ring-emerald-100 shadow-xs'
+                      : 'border-slate-200/80 hover:border-slate-300'
+                  }`}
+                >
+                  <div
+                    className={`w-9 h-9 rounded-xl ${item.tile} text-white flex items-center justify-center shrink-0`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span
-                        className={`font-mono font-semibold ${
-                          isSelected ? 'text-blue-200' : 'text-blue-900'
-                        }`}
-                      >
-                        {item.code}
-                      </span>
-                      <Icon
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isSelected ? 'text-blue-200' : 'text-slate-400'
-                        }`}
-                      />
-                    </div>
-                    <p className="mt-1 text-xs sm:text-sm font-semibold leading-snug">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-mono font-semibold text-slate-500">{item.code}</p>
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 leading-snug line-clamp-2">
                       {item.title}
                     </p>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {studentBookTab === 'student-plan-1-1' && renderStudentPlanSheet && (
@@ -399,15 +406,16 @@ export const AppendicesHubView: React.FC<AppendicesHubViewProps> = ({
             />
           )}
 
-          {studentBookTab === 'student-pathway-1-2' && teacherBook1 && teacher1PathwayTool && (
-            <OfficialAppendixTableSheet
+          {studentBookTab === 'student-pathway-1-2' && teacherBook1 && (
+            <TeacherBook1TablesSheet
+              variant="t1-app-1-2"
               book={teacherBook1}
-              tool={teacher1PathwayTool}
               students={students}
+              entries={bookEntriesMap[teacherBook1.id] || []}
               schoolTitle={schoolTitle}
               schoolProfile={schoolProfile}
               tabExists={tabExistsFor(teacherBook1.sheetName)}
-              onAddEntry={onAddEntry}
+              onSaveToSheet={onAddEntry}
             />
           )}
 

@@ -35,7 +35,21 @@ import {
 } from '../services/appendixExportImport';
 import { ExcelPdfToolbar } from './ExcelPdfToolbar';
 import { TeacherBook1ScheduleSheet } from './TeacherBook1ScheduleSheet';
+import {
+  TeacherBook1TablesSheet,
+  TeacherBook1TableVariant,
+} from './TeacherBook1TablesSheet';
 import { OfficialAppendixTableSheet } from './OfficialAppendixTableSheet';
+
+const TEACHER_BOOK1_TABLE_VARIANTS = new Set<string>([
+  't1-app-1-2',
+  't1-app-2-1',
+  't1-app-2-2',
+  't1-app-2-3',
+  't1-app-2-4',
+  't1-app-3-1',
+  't1-app-3-2',
+]);
 
 interface AppendixWorkspaceProps {
   book: GovernanceBookConfig;
@@ -1127,19 +1141,19 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
   return (
     <div className="space-y-5">
       {/* Appendix Selector Strip */}
-      <div className="no-print bg-slate-50 border border-slate-200 rounded-xl p-4">
+      <div className="no-print bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              ជ្រើសរើសឧបសម្ព័ន្ធ / តារាងផ្លូវការដើម្បីប្រើប្រាស់ ({tools.length} មុខងារ)
+              ជ្រើសរើសឧបសម្ព័ន្ធ / តារាងផ្លូវការ ({tools.length} តារាង)
             </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
-              ឧបសម្ព័ន្ធនីមួយៗអាចបំពេញទិន្នន័យ បោះពុម្ពជាឯកសារផ្លូវការ និងរក្សាទុកចូល Google Sheet «{book.sheetName}» ដោយផ្ទាល់។
+            <p className="text-xs text-slate-500 mt-0.5">
+              ចុចលើតារាងណាមួយដើម្បីបំពេញផ្ទាល់ នាំចេញ Excel / PDF A4 និងរក្សាទុកចូល Google Sheet «{book.sheetName}»។
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {tools.map((tool) => {
             const isSelected = tool.id === activeTool.id;
             const meta = getKindMeta(tool.kind);
@@ -1149,30 +1163,25 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
                 key={tool.id}
                 type="button"
                 onClick={() => onSelectAppendix(tool.id)}
-                className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-blue-950 text-white border-blue-950'
-                    : 'bg-white text-slate-900 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    ? 'bg-blue-50/70 text-blue-950 border-blue-400 ring-2 ring-blue-100'
+                    : 'bg-white text-slate-900 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span
-                    className={`font-mono font-semibold ${
-                      isSelected ? 'text-blue-200' : 'text-blue-900'
+                    className={`font-mono font-bold ${
+                      isSelected ? 'text-blue-700' : 'text-blue-600'
                     }`}
                   >
                     {tool.code}
                   </span>
-                  <span
-                    className={`inline-flex items-center gap-1 ${
-                      isSelected ? 'text-slate-300' : 'text-slate-500'
-                    }`}
-                  >
+                  <span className="inline-flex items-center gap-1 text-slate-400">
                     <KindIcon className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{meta.label}</span>
                   </span>
                 </div>
-                <p className="mt-1 text-xs sm:text-sm font-semibold leading-snug line-clamp-2">
+                <p className="mt-1 text-xs sm:text-[13px] font-semibold leading-snug line-clamp-2 text-slate-900">
                   {tool.titleKm}
                 </p>
               </button>
@@ -1188,6 +1197,17 @@ export const AppendixWorkspace: React.FC<AppendixWorkspaceProps> = ({
         <TeacherBook1ScheduleSheet
           book={book}
           students={students}
+          schoolTitle={displaySchoolName}
+          schoolProfile={schoolProfile}
+          tabExists={tabExists}
+          onSaveToSheet={onAddEntry}
+        />
+      ) : TEACHER_BOOK1_TABLE_VARIANTS.has(activeTool.id) ? (
+        <TeacherBook1TablesSheet
+          variant={activeTool.id as TeacherBook1TableVariant}
+          book={book}
+          students={students}
+          entries={entries}
           schoolTitle={displaySchoolName}
           schoolProfile={schoolProfile}
           tabExists={tabExists}

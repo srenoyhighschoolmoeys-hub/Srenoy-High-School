@@ -2,6 +2,8 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -39,19 +41,44 @@ export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ) => {
-  return onAuthStateChanged(auth, async (user: User | null) => {
-    if (user) {
-      if (cachedAccessToken) {
-        if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        if (onAuthFailure) onAuthFailure();
+  let active = true;
+  let unsubscribeAuth: (() => void) | null = null;
+
+  // Check if returning from a redirect sign-in flow (e.g., mobile/strict popup blocker on Vercel)
+  getRedirectResult(auth)
+    .then((redirectResult) => {
+      if (!active) return;
+      if (redirectResult) {
+        const credential = GoogleAuthProvider.credentialFromResult(redirectResult);
+        if (credential?.accessToken) {
+          cachedAccessToken = credential.accessToken;
+        }
       }
-    } else {
-      cachedAccessToken = null;
-      if (onAuthFailure) onAuthFailure();
-    }
-  });
+    })
+    .catch(() => {
+      // Non-fatal: continue normal auth listener
+    })
+    .finally(() => {
+      if (!active) return;
+      unsubscribeAuth = onAuthStateChanged(auth, async (user: User | null) => {
+        if (user) {
+          if (cachedAccessToken) {
+            if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
+          } else if (!isSigningIn) {
+            cachedAccessToken = null;
+            if (onAuthFailure) onAuthFailure();
+          }
+        } else {
+          cachedAccessToken = null;
+          if (onAuthFailure) onAuthFailure();
+        }
+      });
+    });
+
+  return () => {
+    active = false;
+    if (unsubscribeAuth) unsubscribeAuth();
+  };
 };
 
 function getFirebaseErrorCode(error: unknown): string {
@@ -102,6 +129,13 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error) {
     if (isPopupCancelled(error)) {
+      return null;
+    }
+    // If browser blocks popups on standalone Vercel domain, automatically use full-page redirect
+    const code = getFirebaseErrorCode(error);
+    const isEmbeddedIframe = typeof window !== 'undefined' && window.self !== window.top;
+    if (code === 'auth/popup-blocked' && !isEmbeddedIframe) {
+      await signInWithRedirect(auth, provider);
       return null;
     }
     throw new Error(formatFirebaseAuthErrorKm(error));
